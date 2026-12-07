@@ -58,6 +58,6 @@ with db._connect() as conn:
         # Importing app would run initialization/migrations: inspect release
         # metadata without executing the application in a read-only smoke check.
         source=(Path(__file__).resolve().parents[1]/args.backend/'app.py').read_text('utf-8')
-        if 'INVENTORY_TEMPLATE_VERSION = "inventory-v7"' not in source:raise RuntimeError('Inventory template incompatible')
-        verified+=['internal-size-fields','ledger-audit-trigger','inventory-v7']
+        if 'INVENTORY_TEMPLATE_VERSION = "inventory-v8"' not in source:raise RuntimeError('Inventory template incompatible')
+        verified+=['internal-size-fields','ledger-audit-trigger','inventory-v8']
     print(json.dumps({'readOnly':True,'checks':verified}))

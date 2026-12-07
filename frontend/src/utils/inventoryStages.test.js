@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { registrationError, moveProcurementStage, defectiveReturnPreview, procurementPreview, procurementTargets } from './inventoryStages.js';
-const size = () => ({ sizeCode: 'M', stock: -5, contractPending: 10, pendingInspection: 8, pendingInbound: 4, temporaryInbound: 7, defectivePending: 3 });
+import { temporaryPreview, registrationError, moveProcurementStage, defectiveReturnPreview, procurementPreview, procurementTargets } from './inventoryStages.js';
+const size = () => ({ sizeCode: 'M', stock: -5, contractPending: 10, pendingInspection: 8, pendingInbound: 4, temporaryStock: 100, originalTemporary: 7, temporaryInbound: 7, defectivePending: 3 });
 
 test('defect and temporary quantity inputs use right-side integer step controls', () => {
   const view = readFileSync(new URL('../views/InventoryView.vue', import.meta.url), 'utf8');
-  for (const field of ['defectivePending', 'temporaryInbound']) {
+  for (const field of ['defectivePending', 'temporaryStock', 'temporaryInbound']) {
     const input = view.match(new RegExp(`<ElInputNumber\\s[^>]*v-model="row\\.${field}"[^>]*>`))?.[0];
     assert.ok(input, `${field} input exists`);
     assert.match(input, /controls-position="right"/);
@@ -58,7 +58,7 @@ test('inspection edits preserve the reserve and procurement delta', () => {
   assert.equal(row.contractPending,13);
 });
 test('signed stock and other stages remain integer bounded', () => {
-  for (const field of ['contractPending','pendingInspection','pendingInbound','temporaryInbound','defectivePending']) {
+  for (const field of ['contractPending','pendingInspection','pendingInbound','temporaryStock','temporaryInbound','defectivePending']) {
     for (const bad of [-1, 1.5, 2147483648, null]) {
       assert.ok(registrationError([{...size(),[field]:bad}]));
     }
@@ -155,4 +155,22 @@ test('paired targets preserve qualification reversals and omit untouched sizes',
     {sizeCode:'L',originalInspection:0,originalInbound:0,pendingInspection:0,pendingInbound:0},
   ];
   assert.deepEqual(procurementTargets(rows),{pendingInspectionBySize:{M:25},pendingInboundBySize:{M:0},receiptExtraBySize:{}});
+});
+
+test('temporary inputs always preview from the saved target and editable base', () => {
+  const row = { ...size(), originalTemporary: 0 };
+  for (const [target, remaining] of [[6,94], [68,32], [60,40], [0,100]]) {
+    row.temporaryInbound = target;
+    assert.deepEqual(temporaryPreview(row), { remaining, error: '' });
+    assert.equal(row.temporaryStock, 100);
+  }
+  Object.assign(row, {temporaryStock: 90, originalTemporary: 30, temporaryInbound: 50});
+  assert.equal(temporaryPreview(row).remaining, 70);
+  row.temporaryInbound = 20;
+  assert.equal(temporaryPreview(row).remaining, 100);
+  row.temporaryInbound = 130;
+  assert.match(registrationError([row]), /还差 10 件/);
+  row.temporaryInbound = 0;
+  row.temporaryStock = 2147483647;
+  assert.match(registrationError([row]), /超出允许范围/);
 });

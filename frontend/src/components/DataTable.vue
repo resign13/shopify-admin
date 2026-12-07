@@ -53,6 +53,7 @@
       :key="column.prop"
       :prop="column.prop"
       :label="column.label"
+      :class-name="column.className"
       :width="column.fixedWidth"
       :min-width="column.fixedWidth || columnWidth(column)"
       :sortable="column.sortable ? 'custom' : false"

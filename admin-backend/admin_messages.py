@@ -143,7 +143,7 @@ FIELDS = {
     'familyCode': '款号', 'colorGroup': '颜色组', 'colorName': '颜色名称',
     'colorHex': '颜色代码', 'color': '颜色', 'stock': '库存',
     'contractPending': '合同未送', 'pendingInbound': '合格',
-    'pendingInspection': '待验货', 'temporaryInbound': '临时待入库',
+    'pendingInspection': '待验货', 'temporaryStock': '临时库存', 'temporaryInbound': '临时待入库',
     'heroBanners': '首页横幅', 'sectionProductIds': '首页分区商品',
     'collectionProductIds': '合集商品', 'displayCategoryKeys': '展示分类',
     'contactName': '收货人', 'phone': '联系电话', 'country': '国家',
@@ -158,7 +158,7 @@ _CUSTOMER_FIELD = re.compile(r'(' + '|'.join(re.escape(k) for k in (
     'contactName', 'phone', 'country', 'contactValue', 'address', 'apartment', 'city', 'state', 'zip', 'note'
 )) + r')格式或长度无效')
 _PREVIEW_ONLINE_FIELD = re.compile(
-    r'(.+：)(stock|contractPending|pendingInbound|pendingInspection|temporaryInbound)( 已在线上变更)',
+    r'(.+：)(stock|contractPending|pendingInbound|pendingInspection|temporaryStock|temporaryInbound)( 已在线上变更)',
     re.DOTALL,
 )
 

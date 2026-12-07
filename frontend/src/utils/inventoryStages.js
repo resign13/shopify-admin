@@ -13,13 +13,29 @@ export function procurementTargets(rows) {
   };
 }
 
+// Never feed the preview back into the editable pre-transfer balance.
+export function temporaryPreview(row) {
+  const base = row.temporaryStock;
+  const moved = row.temporaryInbound - row.originalTemporary;
+  if (![base, row.temporaryInbound, row.originalTemporary].every(Number.isInteger))
+    return { remaining: undefined, error: "" };
+  const remaining = base - moved;
+  if (remaining < 0)
+    return { remaining: undefined, error: `${row.sizeCode}：临时库存剩余 ${base} 件，本次需转入 ${moved} 件，还差 ${-remaining} 件。` };
+  if (remaining > MAX_QUANTITY)
+    return { remaining: undefined, error: `${row.sizeCode}：退回后临时库存超出允许范围。` };
+  return { remaining, error: "" };
+}
+
 export function registrationError(rows) {
   for (const row of rows) {
     if (!Number.isInteger(row.stock) || row.stock < -2147483648 || row.stock > MAX_QUANTITY)
       return "现货余额须为范围内的整数";
-    if (["contractPending", "pendingInspection", "pendingInbound", "temporaryInbound", "defectivePending"].some(
+    if (["contractPending", "pendingInspection", "pendingInbound", "temporaryStock", "temporaryInbound", "defectivePending"].some(
       (key) => !Number.isInteger(row[key]) || row[key] < 0 || row[key] > MAX_QUANTITY,
     )) return "其他阶段须为范围内的非负整数";
+    const transfer = temporaryPreview(row);
+    if (transfer.error) return transfer.error;
     if (row.defectivePending > row.pendingInspection)
       return `${row.sizeCode} 次品不能超过待验货；已登记次品须预留，不能转为合格`;
   }

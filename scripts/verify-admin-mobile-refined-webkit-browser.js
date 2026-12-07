@@ -32,7 +32,7 @@ async (page) => {
   const registration=page.getByRole('dialog',{name:'登记库存',exact:true});
   await registration.locator('.m-registration-grid .el-input-number').first().waitFor();
   await page.waitForLoadState('networkidle');
-  check(await registration.locator('.m-registration-grid .el-input-number').count()===6,'Missing inventory stage');
+  check(await registration.locator('.m-registration-grid .el-input-number').count()===7,'Missing inventory stage');
   await registration.getByRole('button',{name:'取消',exact:true}).click(); await registration.waitFor({state:'hidden'});
   await page.getByRole('navigation',{name:'快捷导航'}).getByRole('button',{name:'全部',exact:true}).click();
   const nav=page.getByRole('dialog',{name:'全部模块',exact:true});

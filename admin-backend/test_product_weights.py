@@ -119,7 +119,7 @@ class ProductWeightTest(unittest.TestCase):
         self.save({'M':350, 'L':380})
         detail=self.call('inventory/1').json['product']
         self.assertNotIn('weightGrams',detail['sizePrices'][0])
-        response=self.call('inventory/1','PUT',{'version':detail['version'], 'sizeStocks':{}, 'temporaryInboundBySize':{'M':5}})
+        response=self.call('inventory/1','PUT',{'version':detail['version'], 'sizeStocks':{}, 'temporaryStockBySize':{'M':5},'temporaryInboundBySize':{'M':5}})
         self.assertEqual(response.status_code,200,response.json)
         self.assertEqual(self.sizes()['M']['weightGrams'],350)
         self.assertEqual(self.sizes()['L']['weightGrams'],380)

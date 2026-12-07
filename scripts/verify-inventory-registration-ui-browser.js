@@ -11,10 +11,10 @@ async (page) => {
     const inputs=[...node.querySelectorAll('.el-input-number')].map(el=>el.getBoundingClientRect());
     return {height:node.getBoundingClientRect().height,widths:inputs.map(r=>r.width),tops:inputs.map(r=>r.top),controls:node.querySelectorAll('.el-input-number__increase').length};
   });
-  if (layout.height > 96 || layout.controls!==6 || Math.max(...layout.tops)-Math.min(...layout.tops)>1 || new Set(layout.widths.map(Math.round)).size!==1) throw new Error(`Unaligned quantities: ${JSON.stringify(layout)}`);
+  if (layout.height > 96 || layout.controls!==7 || Math.max(...layout.tops)-Math.min(...layout.tops)>1 || new Set(layout.widths.map(Math.round)).size!==1) throw new Error(`Unaligned quantities: ${JSON.stringify(layout)}`);
   if (await page.locator('.allowance-card:visible').count()) throw new Error('Quota is not collapsed initially');
   if (await dialog.locator('.registration-table .el-scrollbar__wrap').evaluate(el=>el.scrollWidth>el.clientWidth+2)) throw new Error('Desktop table unexpectedly scrolls horizontally');
-  for (const field of ['次品 M', '临时待入库 M']) {
+  for (const field of ['次品 M', '临时库存 M', '临时待入库 M']) {
     const input=row.getByRole('spinbutton',{name:field,exact:true});
     const controls=row.locator('.el-input-number').filter({has:page.getByRole('spinbutton',{name:field,exact:true})});
     await controls.getByRole('button',{name:'增加数值',exact:true}).click();
@@ -68,7 +68,7 @@ async (page) => {
   row=mobileRegistration.locator('.m-registration-card').filter({has:page.getByRole('spinbutton',{name:'次品 M',exact:true})});
   quota=row.getByRole('button',{name:'验货额度 M',exact:true});
   await row.waitFor();
-  if (await mobileRegistration.locator('.m-registration-card').count()!==1 || await row.getByRole('spinbutton').count()!==6) throw new Error('Mobile single-size registration does not expose all six stages');
+  if (await mobileRegistration.locator('.m-registration-card').count()!==1 || await row.getByRole('spinbutton').count()!==7) throw new Error('Mobile single-size registration does not expose all seven stages');
   await page.waitForFunction(() => document.querySelector('.inventory-registration').getBoundingClientRect().width <= window.innerWidth);
   if (await dialog.evaluate(el=>el.getBoundingClientRect().width>window.innerWidth)) throw new Error('Drawer exceeds narrow viewport');
   await quota.focus(); await quota.press('Enter');

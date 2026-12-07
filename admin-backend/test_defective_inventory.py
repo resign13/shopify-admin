@@ -72,7 +72,7 @@ class DefectiveInventoryTest(unittest.TestCase):
     def test_multi_size_return_and_all_sources_remain_independent(self):
         for stock in [-5,0,10]:
             with self.subTest(stock=stock):
-                self.save({'M':3,'L':2},sizeStocks={'M':stock},temporaryInboundBySize={'M':8})
+                self.save({'M':3,'L':2},sizeStocks={'M':stock},temporaryStockBySize={'M':8}, temporaryInboundBySize={'M':8})
                 before=self.sizes()
                 body={'version': self.detail()['version'], 'requestId':str(uuid.uuid4()),
                       'defectivePendingBySize':{'M':999},'quantity':999,'source':'temporary'}
@@ -98,7 +98,7 @@ class DefectiveInventoryTest(unittest.TestCase):
                 self.save({},pendingInspectionBySize={'M':6,'L':3})
 
     def test_entire_inspection_can_be_returned_and_normal_receipts_preserve_defects(self):
-        self.save({'M':6,'L':3},temporaryInboundBySize={'M':5})
+        self.save({'M':6,'L':3},temporaryStockBySize={'M':5}, temporaryInboundBySize={'M':5})
         for suffix in ['/receive','/temporary/receive']:
             body={'version':self.detail()['version'],'requestId':str(uuid.uuid4())}
             self.assertEqual(self.call('inventory/1'+suffix,'POST',body).status_code,200)
@@ -185,7 +185,7 @@ class DefectiveInventoryTest(unittest.TestCase):
         self.assertEqual(self.sizes()['M']['defectivePending'],0 if returned.status_code==200 else 3)
 
     def test_concurrent_normal_receipt_and_return_have_independent_sources(self):
-        self.save({'M':3},temporaryInboundBySize={'M':7})
+        self.save({'M':3},temporaryStockBySize={'M':7}, temporaryInboundBySize={'M':7})
         version=self.detail()['version']
         with ThreadPoolExecutor(max_workers=2) as pool:
             a=pool.submit(self.return_saved,{'version':version,'requestId':str(uuid.uuid4())})
@@ -223,16 +223,16 @@ class DefectiveInventoryTest(unittest.TestCase):
         self.save({'M':3})
         raw=self.workbook()
         book=load_workbook(io.BytesIO(raw));sheet=book.active
-        self.assertEqual((sheet['A2'].value,sheet['M1'].value,sheet['N1'].value,sheet['S1'].value,sheet['S2'].value),('inventory-v7','合格','原始合格','次品（只读）',3))
+        self.assertEqual((sheet['A2'].value,sheet['M1'].value,sheet['N1'].value,sheet['S1'].value,sheet['S2'].value),('inventory-v8','合格','原始合格','次品（只读）',3))
         ignored=self.workbook(lambda s:setattr(s['S2'],'value',999))
         data=self.upload('preview',ignored).json
         self.assertEqual(data['errors'],[])
         self.assertEqual(data['summary']['changedRowCount'],0)
         self.assertEqual(self.upload('confirm',ignored,data['fileHash']).status_code,200)
         self.assertEqual(self.sizes()['M']['defectivePending'],3)
-        for version,columns in [('inventory-v1',12),('inventory-v2',14),('inventory-v3',16),('inventory-v4',18),('inventory-v5',19),('inventory-v6',24),('inventory-v7',25)]:
+        for version,columns in [('inventory-v1',12),('inventory-v2',14),('inventory-v3',16),('inventory-v4',18),('inventory-v5',19),('inventory-v6',24),('inventory-v7',25),('inventory-v8',27)]:
             def legacy(s):
-                if version!='inventory-v7':
+                if version!='inventory-v8':
                     s.delete_cols(columns+1,s.max_column-columns)
                     for col,label in enumerate(application.INVENTORY_HEADER_VERSIONS[version],1):s.cell(1,col,label)
                     for row in range(2,s.max_row+1):s.cell(row,1,version)
@@ -272,7 +272,7 @@ class DefectiveInventoryTest(unittest.TestCase):
         self.assertEqual(self.return_saved(role='warehouse').status_code,403)
 
     def test_both_migrations_are_repeat_safe_and_storefront_hides_defects(self):
-        self.save({'M':3},sizeStocks={'M':-5},temporaryInboundBySize={'M':7})
+        self.save({'M':3},sizeStocks={'M':-5},temporaryStockBySize={'M':7}, temporaryInboundBySize={'M':7})
         store_path=Path(__file__).resolve().parents[2]/'shopify/storefront-backend/db.py'
         migrations=[db._apply_schema_migrations]
         if store_path.exists():

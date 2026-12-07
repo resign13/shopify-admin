@@ -18,6 +18,7 @@ export function registrationRowChanged(row) {
     ['pendingInspection', 'originalInspection'],
     ['defectivePending', 'originalDefective'],
     ['pendingInbound', 'originalInbound'],
+    ['temporaryStock', 'originalTemporaryStock'],
     ['temporaryInbound', 'originalTemporary'],
   ].some(([field, original]) => quantityChange(row[field], row[original]).changed);
 }

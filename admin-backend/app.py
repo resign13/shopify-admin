@@ -1223,7 +1223,7 @@ def build_order_invoice_export(order: dict[str, Any], *, draft=False) -> BytesIO
     return output
 
 
-INVENTORY_TEMPLATE_VERSION = "inventory-v7"
+INVENTORY_TEMPLATE_VERSION = "inventory-v8"
 INVENTORY_HEADERS = [
     "模板版本",
     "商品ID",
@@ -1258,7 +1258,10 @@ INVENTORY_HEADERS.extend(['原合同数量（只读）', '超量额度（只读�
 INVENTORY_HEADER_VERSIONS['inventory-v6'] = INVENTORY_HEADERS.copy()
 INVENTORY_HEADERS[19:] = ['单次最多到货（只读）', '可超收数量（只读）', '历史超收（只读）',
                           '待验货超量（只读）', '合格超量（只读）', '本次超收（选填）']
-INVENTORY_HEADER_VERSIONS['inventory-v7'] = INVENTORY_HEADERS
+INVENTORY_HEADER_VERSIONS['inventory-v7'] = INVENTORY_HEADERS.copy()
+INVENTORY_HEADERS[16:18] = ['临时库存', '临时待入库']
+INVENTORY_HEADERS.extend(['原始临时库存', '原始临时待入库'])
+INVENTORY_HEADER_VERSIONS['inventory-v8'] = INVENTORY_HEADERS
 INVENTORY_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 INVENTORY_MAX_ROWS = 20_000
 INVENTORY_MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
@@ -1320,6 +1323,7 @@ def inventory_export_rows(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     **{k: int(size.get(k) or 0) for k in ['overdeliveryLimit','overdeliveryUsed','overdeliveryInspection','overdeliveryQualified']},
                     "pendingInbound": int(size.get("pendingInbound") or 0),
                     "pendingInspection": int(size.get("pendingInspection") or 0),
+                    "temporaryStock": int(size.get("temporaryStock") or 0),
                     "temporaryInbound": int(size.get("temporaryInbound") or 0),
                     "defectivePending": int(size.get("defectivePending") or 0),
                 }
@@ -1335,8 +1339,9 @@ def build_inventory_export(items: list[dict[str, Any]]) -> BytesIO:
     worksheet.freeze_panes = "B2"
     worksheet.append(INVENTORY_HEADERS)
     for cell in worksheet[1]:
-        cell.font = Font(bold=True, color="FFFFFF")
-        cell.fill = PatternFill("solid", fgColor="6F4E37")
+        temporary = cell.value in ("临时库存", "临时待入库")
+        cell.font = Font(bold=True, color="906000" if temporary else "FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="FEF3C7" if temporary else "6F4E37")
         cell.alignment = Alignment(horizontal="center", vertical="center")
 
     for row in inventory_export_rows(items):
@@ -1358,12 +1363,14 @@ def build_inventory_export(items: list[dict[str, Any]]) -> BytesIO:
                 row["pendingInbound"],
                 row["pendingInspection"],
                 row["pendingInspection"],
-                row["temporaryInbound"],
+                row["temporaryStock"],
                 row["temporaryInbound"],
                 row["defectivePending"],
                 row['contractPending'] + row['overdeliveryLimit'],
                 *[row[k] for k in ['overdeliveryLimit','overdeliveryUsed','overdeliveryInspection','overdeliveryQualified']],
                 None,
+                row["temporaryStock"],
+                row["temporaryInbound"],
             ]
         )
 
@@ -1371,7 +1378,9 @@ def build_inventory_export(items: list[dict[str, Any]]) -> BytesIO:
     worksheet['I1'].comment = Comment('转移待验货或合格时可保持此列原值，系统会自动按阶段差额计算合同未送；若同时填写此列，须与自动计算结果一致。', 'GINGTTO')
     worksheet['M1'].comment = Comment('填写合格目标数量。增加量从待验货扣减；单独修改此列时系统自动计算待验货余额，一键入库另行操作。', 'GINGTTO')
     worksheet['O1'].comment = Comment('填写待验货目标数量。按提交前的实际未送计算单次15%上限（向下取整），不区分合同或手工。与合格同时修改时，两列均为最终余额。Y列可选填本次超收，超收不扣未送。', 'GINGTTO')
-    worksheet['Q1'].comment = Comment('独立临时待入库目标数量，不扣减采购阶段、不增加现货；保存后另行点击临时入库。', 'GINGTTO')
+    worksheet['Q1'].comment = Comment('填写转移前的临时库存余额，R 列增加时自动从这里扣减，减少时退回，请勿重复扣减。', 'GINGTTO')
+    worksheet['R1'].comment = Comment('填写临时待入库目标数量，确认临时入库后才增加正式现货。', 'GINGTTO')
+    worksheet.column_dimensions['R'].width = 18
     worksheet['S1'].comment = Comment('只读：在库存页面登记次品并一键打回；修改本列不会写入。已登记次品预留待验货，不可转为合格。', 'GINGTTO')
     worksheet.column_dimensions['S'].width = 20
     worksheet.column_dimensions['Q'].width = 18
@@ -1380,13 +1389,15 @@ def build_inventory_export(items: list[dict[str, Any]]) -> BytesIO:
     widths = {"A": 16, "B": 12, "C": 36, "D": 22, "E": 16, "F": 20, "G": 14, "H": 14, "I": 14, "J": 14, "K": 18, "L": 24}
     for column, width in widths.items():
         worksheet.column_dimensions[column].width = width
-    for column in ("A", "J", "K", "L", "N", "P", "R"):
+    for column in ("A", "J", "K", "L", "N", "P", "Z", "AA"):
         worksheet.column_dimensions[column].hidden = True
     for row in worksheet.iter_rows():
         for cell in row:
+            if cell.row > 1 and cell.column in (17, 18):
+                cell.fill = PatternFill("solid", fgColor="FFFBEB")
             cell.alignment = Alignment(vertical="center", wrap_text=cell.column in (3, 4, 5, 6))
     if worksheet.max_row > 1:
-        worksheet.auto_filter.ref = f"B1:Y{worksheet.max_row}"
+        worksheet.auto_filter.ref = f"B1:AA{worksheet.max_row}"
     for column in ('T','U','V','W','X','Y'):
         worksheet.column_dimensions[column].width = 22
 
@@ -1517,9 +1528,15 @@ def parse_inventory_workbook(raw: bytes, snapshot: list[dict[str, Any]]) -> tupl
                     inbound_fields.update(pendingInbound=_excel_quantity(cells[12], "合格"), originalPendingInbound=_excel_quantity(cells[13], "原始合格"))
                 if len(header) >= 16:
                     inbound_fields.update(pendingInspection=_excel_quantity(cells[14], "待验货"), originalPendingInspection=_excel_quantity(cells[15], "原始待验货"))
-                if len(header) >= 18:
+                if header_version == 'inventory-v8':
+                    inbound_fields.update(
+                        temporaryStock=_excel_quantity(cells[16], '临时库存'),
+                        temporaryInbound=_excel_quantity(cells[17], '临时待入库'),
+                        originalTemporaryStock=_excel_quantity(cells[25], '原始临时库存'),
+                        originalTemporaryInbound=_excel_quantity(cells[26], '原始临时待入库'))
+                elif len(header) >= 18:
                     inbound_fields.update(temporaryInbound=_excel_quantity(cells[16], "临时待入库"), originalTemporaryInbound=_excel_quantity(cells[17], "原始临时待入库"))
-                if header_version == 'inventory-v7' and cells[24].value not in (None, ''):
+                if header_version in ('inventory-v7', 'inventory-v8') and cells[24].value not in (None, ''):
                     inbound_fields['receiptExtra'] = _excel_quantity(cells[24], '本次超收')
                 parsed.append(
                     {
@@ -1561,7 +1578,13 @@ def inventory_import_payload(raw: bytes):
             changes, _ = inventory_db.inventory_import_changes(row,state)
         except ValueError as exc:
             errors.append({'row':row['rowNumber'],'message':f"{row['sku']} / {row['sizeCode']}：{exc}"})
-        rows.append({**row, **changes, **{k+'Changed': k in changes for k in inventory_db.IMPORT_FIELDS}})
+        preview = dict(row)
+        if 'temporaryInbound' in row:
+            preview['originalTemporaryStock'] = size['temporaryStock']
+            preview['temporaryStock'] = changes.get('temporaryStock', size['temporaryStock'])
+            preview['originalTemporaryInbound'] = size['temporaryInbound']
+            preview['temporaryInbound'] = changes.get('temporaryInbound', size['temporaryInbound'])
+        rows.append({**preview, **changes, **{k+'Changed': k in changes for k in inventory_db.IMPORT_FIELDS}})
         changed_rows += bool(changes)
         changed_fields += len(changes)
     return {'fileHash':hashlib.sha256(raw).hexdigest(), 'rows':rows, 'errors':errors,
@@ -2357,8 +2380,10 @@ def update_inventory_route(product_id: int) -> Any:
     payload = request.get_json(silent=True) or {}
     if not isinstance(payload, dict) or not isinstance(payload.get('version'), str) or not payload['version'].strip():
         return jsonify({'code':'inventory_version_required','message':'缺少库存版本，请重新读取当前库存后保存。'}), 400
-    size_stocks = payload.get("sizeStocks")
-    if not isinstance(size_stocks, dict) or (not size_stocks and not payload.get("contractPendingBySize") and not payload.get("pendingInboundBySize") and not payload.get("pendingInspectionBySize") and not payload.get("temporaryInboundBySize") and not payload.get("defectivePendingBySize")):
+    size_stocks = payload.get("sizeStocks", {})
+    stage_fields = ("contractPendingBySize", "pendingInboundBySize", "pendingInspectionBySize",
+                    "temporaryStockBySize", "temporaryInboundBySize", "defectivePendingBySize")
+    if not isinstance(size_stocks, dict) or not (size_stocks or any(payload.get(k) for k in stage_fields)):
         return jsonify({"message": "Missing field: sizeStocks"}), 400
     contract_pending_by_size = payload.get("contractPendingBySize")
     if contract_pending_by_size is not None and not isinstance(contract_pending_by_size, dict):
@@ -2369,6 +2394,8 @@ def update_inventory_route(product_id: int) -> Any:
             raise ValueError('pendingInboundBySize must be an object')
         inspection = payload.get('pendingInspectionBySize')
         if inspection is not None and not isinstance(inspection,dict): raise ValueError('待验货数量格式错误')
+        temporary_stock = payload.get('temporaryStockBySize')
+        if temporary_stock is not None and not isinstance(temporary_stock, dict): raise ValueError('临时库存数量格式错误')
         temporary = payload.get('temporaryInboundBySize')
         if temporary is not None and not isinstance(temporary, dict): raise ValueError('临时待入库数量格式错误')
         defective = payload.get('defectivePendingBySize')
@@ -2382,7 +2409,7 @@ def update_inventory_route(product_id: int) -> Any:
         if locked['version'] != payload['version']:
             raise workbench.Conflict('库存已被其他操作更新。当前草稿已保留，请读取最新数据并核对后保存。')
         before = get_product_by_id(product_id, include_contract_pending=True, include_inactive=True)
-        product = update_product_inventory(product_id, size_stocks, contract_pending_by_size, inbound, inspection, temporary, defective, extra)
+        product = update_product_inventory(product_id, size_stocks, contract_pending_by_size, inbound, inspection, temporary, defective, extra, temporary_stock_by_size=temporary_stock)
     except ValueError as error:
         return jsonify({"message": str(error)}), 400
     if not product:

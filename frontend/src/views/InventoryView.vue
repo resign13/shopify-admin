@@ -50,12 +50,15 @@
       <span>零库存尺码数</span
       ><strong>{{ list.summary.zeroSizes || 0 }}</strong>
     </div>
-    <div v-if="canEdit" class="metric">
+    <div v-if="canEdit" class="metric temporary">
+      <span>临时库存合计</span><strong>{{ list.summary.temporaryStock || 0 }}</strong>
+    </div>
+    <div v-if="canEdit" class="metric temporary">
       <span>临时待入库合计</span><strong>{{ list.summary.temporaryInbound || 0 }}</strong>
     </div>
   </div>
   <button v-if="isPhone" class="mobile-summary-toggle" :aria-expanded="summaryExpanded" @click="summaryExpanded = !summaryExpanded">{{ summaryExpanded ? '收起库存概览' : '查看全部库存阶段' }} <span aria-hidden="true">{{ summaryExpanded ? '−' : '+' }}</span></button>
-  <section v-if="isPhone && summaryExpanded" class="m-stock-extra-summary"><span v-for="field in (canEdit ? mobileStageFields : mobileStageFields.slice(0,1))" :key="field.key">{{ field.label }}<b>{{ field.key === 'stock' ? list.summary.stock || 0 : list.summary[field.key] || 0 }}</b></span></section>
+  <section v-if="isPhone && summaryExpanded" class="m-stock-extra-summary"><span v-for="field in (canEdit ? mobileStageFields : mobileStageFields.slice(0,1))" :key="field.key" :class="{ temporary: field.temporary }">{{ field.label }}<b>{{ field.key === 'stock' ? list.summary.stock || 0 : list.summary[field.key] || 0 }}</b></span></section>
   <section class="panel">
     <ResponsiveFilters :active="list.query" @remove="key => { filters[key] = ''; apply(); }" @submit.prevent="apply">
       <ElInput
@@ -96,13 +99,13 @@
       @sort-change="list.sort"
       @page="list.query.page = $event"
       @page-size="list.query = { ...list.query, page: 1, pageSize: $event }"
-      ><template #mobile-card="{row,selected:rowSelected,toggleSelection}"><article v-if="isPhone" class="m-stock-card" :class="{'is-selected':mobileSelection && rowSelected}"><button class="m-stock-head" @click="mobileSelection ? toggleSelection() : canEdit ? edit(row) : inventoryTable.toggleExpansion(row)"><span v-if="mobileSelection" class="m-stock-check">{{ rowSelected ? '✓' : '' }}</span><ProductImage v-else :src="row.image" :alt="productName(row)"/><span class="m-stock-copy"><strong>{{ row.sku }}</strong><small>{{ shortName(row) }}</small></span><strong class="m-stock-total">{{ total(row,mobileStage) }}<small>件</small></strong></button><div class="m-stock-sizes"><button v-for="size in row.sizePrices" :key="size.sizeCode" :class="{'is-negative':size[mobileStage] < 0}" @click="mobileSelection ? toggleSelection() : canEdit ? edit(row,size.sizeCode) : inventoryTable.toggleExpansion(row)"><span>{{ inventorySizeLabel(size.sizeCode) }}</span><b>{{ size[mobileStage] || 0 }}</b></button></div><div class="m-stock-foot"><span :class="{'is-negative':canEdit && row.shortageUnits}">{{ canEdit && row.shortageUnits ? `欠货 ${row.shortageUnits} 件 · ${row.shortageSizeCount} 个尺码` : `${row.sizePrices.length} 个真实尺码 · ${row.categoryLabel}` }}</span><ElButton v-if="canEdit && !mobileSelection" text @click="edit(row)">登记</ElButton></div></article></template><template #toolbar
+      ><template #mobile-card="{row,selected:rowSelected,toggleSelection}"><article v-if="isPhone" class="m-stock-card" :class="{'is-selected':mobileSelection && rowSelected}"><button class="m-stock-head" @click="mobileSelection ? toggleSelection() : canEdit ? edit(row) : inventoryTable.toggleExpansion(row)"><span v-if="mobileSelection" class="m-stock-check">{{ rowSelected ? '✓' : '' }}</span><ProductImage v-else :src="row.image" :alt="productName(row)"/><span class="m-stock-copy"><strong>{{ row.sku }}</strong><small>{{ shortName(row) }}</small></span><strong class="m-stock-total">{{ total(row,mobileStage) }}<small>件</small></strong></button><div class="m-stock-sizes"><button v-for="size in row.sizePrices" :key="size.sizeCode" :class="{'is-negative':size[mobileStage] < 0}" @click="mobileSelection ? toggleSelection() : canEdit ? edit(row,size.sizeCode) : inventoryTable.toggleExpansion(row)"><span>{{ inventorySizeLabel(size.sizeCode) }}</span><b>{{ size[mobileStage] || 0 }}</b></button></div><div class="m-stock-foot"><span :class="{'is-negative':canEdit && row.shortageUnits}">{{ canEdit && row.shortageUnits ? `欠货 ${row.shortageUnits} 件 · ${row.shortageSizeCount} 个尺码` : `${row.sizePrices.length} 个真实尺码 · ${row.categoryLabel}` }}</span><ElButton v-if="canEdit && !mobileSelection && total(row, 'temporaryInbound')" @click="prepareReceipt(row, 'temporary')">临时入库</ElButton><ElButton v-if="canEdit && !mobileSelection" text @click="edit(row)">登记</ElButton></div></article></template><template #toolbar
         ><template v-if="canEdit"><span class="small-note">已勾选 {{ selectedRows.length }} 个商品</span>
           <ElButton :disabled="list.loading || !list.rows.length || receiving || preparingBatch" @click="inventoryTable.selectCurrentPage()">全部勾选</ElButton>
           <ElButton :disabled="!selectedRows.length || receiving || preparingBatch" @click="clearSelection">清空勾选</ElButton>
           <ElButton type="primary" :disabled="!selectedRows.length || list.loading || receiving || preparingBatch" @click="prepareSelectedReceipt('normal')">一键入库</ElButton>
           <ElButton type="danger" :disabled="!selectedRows.length || list.loading || receiving || preparingBatch" @click="prepareSelectedReceipt('defective')">一键打回</ElButton>
-          <ElButton type="success" :disabled="!selectedRows.length || list.loading || receiving || preparingBatch" @click="prepareSelectedReceipt('temporary')">临时入库</ElButton>
+          <ElButton :disabled="!selectedRows.length || list.loading || receiving || preparingBatch" @click="prepareSelectedReceipt('temporary')">临时入库</ElButton>
         </template><ElButton
           :disabled="list.loading || !list.rows.length"
           @click="toggleAllSizes"
@@ -152,7 +155,8 @@
                 <div class="stock-line inbound">
                   <span>待验货</span><b>{{ size.pendingInspection || 0 }}</b
                   ></div><div class="stock-line"><span>次品</span><b>{{ size.defectivePending || 0 }}</b></div><div class="stock-line"><span>合格</span><b>{{ size.pendingInbound }}</b>
-                </div><div class="stock-line temporary"><span>临时待入库</span><b>{{ size.temporaryInbound || 0 }}</b></div></template
+                </div><div class="stock-line temporary"><span>临时库存</span><b>{{ size.temporaryStock || 0 }}</b></div>
+                <div class="stock-line temporary"><span>临时待入库</span><b>{{ size.temporaryInbound || 0 }}</b></div></template
               >
             </div>
           </div>
@@ -168,9 +172,11 @@
         ><ElTag :type="total(row, 'pendingInbound') ? 'warning' : 'info'">{{
           total(row, "pendingInbound")
         }}</ElTag></template
-      ><template #temporary="{ row }"><ElTag :type="total(row, 'temporaryInbound') ? 'success' : 'info'">{{ total(row, 'temporaryInbound') }}</ElTag></template
+      ><template #temporaryStock="{ row }"><strong>{{ total(row, 'temporaryStock') }}</strong></template
+      ><template #temporary="{ row }"><strong>{{ total(row, 'temporaryInbound') }}</strong></template
       ><template #actions="{ row }"
-        ><ElButton link type="primary" @click="edit(row)">登记数量</ElButton
+        ><ElButton link type="primary" @click="edit(row)">登记数量</ElButton>
+          <ElButton v-if="total(row, 'temporaryInbound')" link type="primary" @click="prepareReceipt(row, 'temporary')">临时入库</ElButton
         ></template
       ></DataTable
     >
@@ -178,7 +184,7 @@
   <ElDrawer
     v-model="editing"
     :title="isPhone ? '登记库存' : '登记库存与到货进度'"
-    size="min(1140px, 96vw)"
+    size="min(1280px, 96vw)"
     :before-close="close"
     class="inventory-registration"
     ><template v-if="product"
@@ -190,7 +196,7 @@
         </div>
       </div>
       <div class="registration-guide">
-        <span>填写调整后的数量，<strong>保存后生效</strong>；入库与打回需另行执行。</span>
+        <span>填写调整后的数量，<strong>保存后生效</strong>。临时待入库从临时库存中扣减，确认临时入库后才增加正式现货。</span>
         <ElPopover trigger="click" placement="bottom-end" :width="320">
           <template #reference><ElButton text class="registration-rule-trigger">规则说明 <ElIcon><InfoFilled /></ElIcon></ElButton></template>
           <div class="registration-rules">
@@ -199,12 +205,22 @@
               <li><b>待验货：</b>按实际未送计算单次 15% 上限，不区分来源。旧批多送时，点击尺码下的“验货额度”填写本次超收。</li>
               <li><b>次品：</b>仅暂存并预留待验货；打回优先冲减超收，只有普通数量退回未送。</li>
               <li><b>合格：</b>增加时扣减可转移的待验货；入库时增加现货并清零合格。</li>
-              <li><b>临时待入库：</b>独立登记与入库，不影响采购阶段。</li>
+              <li><b>临时库存：</b>填写转移前的余额。临时待入库增加时自动扣减、减少时退回，不影响采购阶段。</li>
             </ul>
           </div>
         </ElPopover>
       </div>
-      <div v-if="isPhone" class="m-registration" data-testid="mobile-inventory-registration"><nav class="m-registration-sizes" aria-label="登记真实尺码"><button v-for="row in draft" :key="row.sizeCode" :class="{active:mobileRegistrationRow?.sizeCode === row.sizeCode,changed:registrationRowChanged(row)}" @click="registrationSize=row.sizeCode">{{ inventorySizeLabel(row.sizeCode) }}</button></nav><section v-if="mobileRegistrationRow" class="m-registration-card"><div class="m-registration-title"><strong>{{ inventorySizeLabel(mobileRegistrationRow.sizeCode) }} · 登记数量</strong><InventoryInspectionAllowance :row="mobileRegistrationRow" @extra="value => setReceiptExtra(mobileRegistrationRow,value)"/></div><div class="m-registration-grid"><label v-for="field in mobileStageFields" :key="field.key"><span>{{ field.label }}</span><ElInputNumber :model-value="mobileRegistrationRow[field.key]" :min="field.key === 'stock' ? -2147483648 : 0" :max="2147483647" :precision="0" :controls="false" :aria-label="`${field.label} ${mobileRegistrationRow.sizeCode}`" @change="value => setMobileRegistration(field.key,value)"/><InventoryQuantityChange :value="mobileRegistrationRow[field.key]" :original="mobileRegistrationRow[field.original]"/></label></div></section></div>
+      <div v-if="isPhone" class="m-registration" data-testid="mobile-inventory-registration"><nav class="m-registration-sizes" aria-label="登记真实尺码"><button v-for="row in draft" :key="row.sizeCode" :class="{active:mobileRegistrationRow?.sizeCode === row.sizeCode,changed:registrationRowChanged(row)}" @click="registrationSize=row.sizeCode">{{ inventorySizeLabel(row.sizeCode) }}</button></nav><section v-if="mobileRegistrationRow" class="m-registration-card"><div class="m-registration-title"><strong>{{ inventorySizeLabel(mobileRegistrationRow.sizeCode) }} · 登记数量</strong><InventoryInspectionAllowance :row="mobileRegistrationRow" @extra="value => setReceiptExtra(mobileRegistrationRow,value)"/></div><div class="m-registration-grid">
+          <label v-for="field in mobileStageFields" :key="field.key" :class="{temporary:field.temporary, 'full-width':field.key === 'pendingInbound'}">
+            <span>{{ field.label }}{{ field.key === 'temporaryStock' ? '（转移前）' : '' }}</span>
+            <ElInputNumber :model-value="mobileRegistrationRow[field.key]" :min="field.key === 'stock' ? -2147483648 : 0"
+              :max="2147483647" :precision="0" :controls="false" :aria-label="`${field.label} ${mobileRegistrationRow.sizeCode}`"
+              @update:model-value="value => { if (field.temporary) mobileRegistrationRow[field.key] = value }"
+              @change="value => setMobileRegistration(field.key,value)"/>
+            <InventoryQuantityChange :value="field.key === 'temporaryStock' ? temporaryPreview(mobileRegistrationRow).remaining : mobileRegistrationRow[field.key]" :original="mobileRegistrationRow[field.original]"/>
+          </label>
+          <div v-if="temporaryPreview(mobileRegistrationRow).error" class="transfer-error" role="alert">{{ temporaryPreview(mobileRegistrationRow).error }}</div>
+        </div></section></div>
       <AdaptiveTable v-else :data="draft" class="registration-table" :row-class-name="({ row }) => registrationRowChanged(row) ? 'registration-row-changed' : ''"
         ><ElTableColumn
           prop="sizeCode"
@@ -260,9 +276,16 @@
               :aria-label="`合格 ${row.sizeCode}`"
             /><InventoryQuantityChange :value="row.pendingInbound" :original="row.originalInbound" /></div></template
           ></ElTableColumn
-        ><ElTableColumn label="临时待入库" min-width="155" align="center"><template #default="{ row }"><div class="registration-quantity">
+        ><ElTableColumn label="临时库存（转移前）" class-name="temp-cell" min-width="155" align="center">
+          <template #default="{ row }"><div class="registration-quantity">
+            <ElInputNumber v-model="row.temporaryStock" :min="0" :max="2147483647" :precision="0" controls-position="right" :aria-label="`临时库存 ${row.sizeCode}`"/>
+            <InventoryQuantityChange :value="temporaryPreview(row).remaining" :original="row.originalTemporaryStock" />
+          </div></template>
+        </ElTableColumn
+        ><ElTableColumn label="临时待入库" class-name="temp-cell" min-width="155" align="center"><template #default="{ row }"><div class="registration-quantity">
             <ElInputNumber v-model="row.temporaryInbound" :min="0" :max="2147483647" :precision="0" controls-position="right" :aria-label="`临时待入库 ${row.sizeCode}`" />
             <InventoryQuantityChange :value="row.temporaryInbound" :original="row.originalTemporary" />
+            <div v-if="temporaryPreview(row).error" class="transfer-error" role="alert">{{ temporaryPreview(row).error }}</div>
           </div></template></ElTableColumn
         ></AdaptiveTable
       ><ElAlert v-if="error" :title="error" type="error" :closable="false"
@@ -276,7 +299,7 @@
           {{ inventorySizeLabel(s.sizeCode) }}：库存 {{ s.stock }} / 合同未送
           {{ s.contractPending }} / 待验货 {{ s.pendingInspection }} / 次品 {{ s.defectivePending || 0 }} / 合格
           {{ s.pendingInbound }}
-          / 临时待入库 {{ s.temporaryInbound || 0 }}
+          / 临时库存 {{ s.temporaryStock || 0 }} / 临时待入库 {{ s.temporaryInbound || 0 }}
         </p>
         <ElButton @click="adoptLatest">使用最新数据重新编辑</ElButton>
       </div>
@@ -334,10 +357,10 @@
         <ElPagination v-model:current-page="operationHistory.page" :page-size="10" :total="operationHistory.total" layout="total,prev,pager,next" class="section-gap" />
       </section></template></template
     ><template #footer
-      ><div class="registration-footer"><span class="registration-save-note">{{ changedSizeCount ? `已调整 ${changedSizeCount} 个尺码，尚未保存` : '尚未修改数量' }}</span><div class="registration-footer__actions"><ElButton :disabled="saving" @click="close()">取消</ElButton
+      ><div class="registration-footer"><span class="registration-save-note">{{ transferError || (changedSizeCount ? `已调整 ${changedSizeCount} 个尺码，尚未保存` : '尚未修改数量') }}</span><div class="registration-footer__actions"><ElButton :disabled="saving" @click="close()">取消</ElButton
       ><ElButton
         type="primary"
-        :disabled="!dirty"
+        :disabled="!dirty || !!transferError"
         :loading="saving"
         @click="submit"
         >保存修改</ElButton
@@ -386,7 +409,7 @@
         ><ElRadioButton value="pending">合同未送变化</ElRadioButton
         ><ElRadioButton value="inspection">待验货变化</ElRadioButton
         ><ElRadioButton value="inbound">合格变化</ElRadioButton
-        ><ElRadioButton value="temporary">临时待入库变化</ElRadioButton
+        ><ElRadioButton value="temporary">临时库存 / 待入库变化</ElRadioButton
         ><ElRadioButton value="errors">错误</ElRadioButton></ElRadioGroup
       ><AdaptiveTable
         :data="previewRows.slice((previewPage - 1) * 25, previewPage * 25)"
@@ -436,7 +459,8 @@
                 {{ row.pendingInbound ?? "保持" }}</span
               ></template
             ></ElTableColumn
-          ><ElTableColumn label="临时待入库"><template #default="{ row }"><span :class="{ positive: row.temporaryInboundChanged }">{{ row.originalTemporaryInbound ?? "保持" }} → {{ row.temporaryInbound ?? "保持" }}</span></template></ElTableColumn
+          ><ElTableColumn label="临时库存" class-name="temp-cell"><template #default="{ row }"><span :class="{ positive: row.temporaryStockChanged }">{{ row.originalTemporaryStock ?? "保持" }} → {{ row.temporaryStock ?? "保持" }}</span></template></ElTableColumn
+          ><ElTableColumn label="临时待入库" class-name="temp-cell"><template #default="{ row }"><span :class="{ positive: row.temporaryInboundChanged }">{{ row.originalTemporaryInbound ?? "保持" }} → {{ row.temporaryInbound ?? "保持" }}</span></template></ElTableColumn
           ></template
         ></AdaptiveTable
       ><ElPagination
@@ -492,7 +516,8 @@
           ><template #default="{ row }"
             >{{ row.stock }} → {{ receiptSource === 'defective' ? row.stock : row.stock + row[receiptField] }}</template
           ></ElTableColumn
-        ><ElTableColumn label="合同未送"
+        ><ElTableColumn v-if="receiptSource === 'temporary'" label="剩余临时库存" class-name="temp-cell" prop="temporaryStock" min-width="125"/>
+        <ElTableColumn v-else label="合同未送"
           ><template #default="{ row }"
             >{{ row.contractPending }} → {{ receiptSource === 'defective' ? defectiveReturnPreview(row).contractAfter : row.contractPending }}</template
           ></ElTableColumn
@@ -525,7 +550,7 @@ import ResponsiveFilters from "../components/ResponsiveFilters.vue";
 import AdaptiveTable from "../components/AdaptiveTable";
 import { computed, nextTick, onMounted, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { inventorySizeLabel } from "../utils/inventorySizes";
-import { registrationError, moveProcurementStage, defectiveReturnPreview, procurementTargets, procurementPreview } from "../utils/inventoryStages";
+import { temporaryPreview, registrationError, moveProcurementStage, defectiveReturnPreview, procurementTargets, procurementPreview } from "../utils/inventoryStages";
 import { sortProductsByCategory } from "../utils/catalogOrder";
 import { queryToSortState } from "../utils/tableSort";
 import { ElMessage } from "element-plus";
@@ -553,7 +578,7 @@ import {
 } from "../composables/workbench";
 const { isPhone } = useResponsive();
 const mobileSelection = ref(false), mobileStage = ref('stock'), registrationSize = ref('');
-const mobileStageFields = [{key:'stock',label:'现货余额',original:'originalStock'},{key:'contractPending',label:'合同未送',original:'originalPending'},{key:'pendingInspection',label:'待验货',original:'originalInspection'},{key:'defectivePending',label:'次品',original:'originalDefective'},{key:'pendingInbound',label:'合格',original:'originalInbound'},{key:'temporaryInbound',label:'临时待入库',original:'originalTemporary'}];
+const mobileStageFields = [{key:'stock',label:'现货余额',original:'originalStock'},{key:'contractPending',label:'合同未送',original:'originalPending'},{key:'pendingInspection',label:'待验货',original:'originalInspection'},{key:'defectivePending',label:'次品',original:'originalDefective'},{key:'pendingInbound',label:'合格',original:'originalInbound'},{key:'temporaryStock',label:'临时库存',original:'originalTemporaryStock',temporary:true},{key:'temporaryInbound',label:'临时待入库',original:'originalTemporary',temporary:true}];
 const mobileRegistrationRow = computed(() => draft.value.find(row=>row.sizeCode === registrationSize.value) || draft.value[0]);
 function setMobileRegistration(key,value){const row=mobileRegistrationRow.value;if(!row)return;if(key==='pendingInspection')return moveStage(row,'inspection',value);if(key==='pendingInbound')return moveStage(row,'inbound',value);row[key]=value;}
 const auth = useAdminAuthStore(),
@@ -610,8 +635,9 @@ const columns = computed(() => [
         { prop: "inspection", label: "待验货", width: 100, numeric: true },
         { prop: "defective", label: "次品", width: 100, numeric: true, defaultVisible: true },
         { prop: "inbound", label: "合格", width: 100, numeric: true },
-        { prop: "temporary", label: "临时待入库", width: 110, numeric: true, defaultVisible: true },
-        { prop: "actions", label: "操作", width: 110 },
+        { prop: "temporaryStock", label: "临时库存", className: "temp-cell", width: 106, numeric: true, defaultVisible: true },
+        { prop: "temporary", className: "temp-cell", label: "临时待入库", width: 110, numeric: true, defaultVisible: true },
+        { prop: "actions", label: "操作", width: 170 },
       ]
     : []),
 ]);
@@ -626,7 +652,7 @@ const editing = ref(false),
   exporting = ref(false);
 const { dirty, markClean, canLeave } = useDirty(() => draft.value);
 const changedSizeCount = computed(() => draft.value.filter(registrationRowChanged).length);
-const inventoryFieldLabels = { stock: '现货余额', contractPending: '合同未送', pendingInspection: '待验货', pendingInbound: '合格', defectivePending: '次品', temporaryInbound: '临时待入库', overdeliveryUsed: '历史超收累计', overdeliveryInspection: '待验货超量', overdeliveryQualified: '合格超量' };
+const inventoryFieldLabels = { stock: '现货余额', contractPending: '合同未送', pendingInspection: '待验货', pendingInbound: '合格', defectivePending: '次品', temporaryStock: '临时库存', temporaryInbound: '临时待入库', overdeliveryUsed: '历史超收累计', overdeliveryInspection: '待验货超量', overdeliveryQualified: '合格超量' };
 const operationHistory = reactive({ items: [], total: 0, page: 1, loading: false, error: '' });
 let operationController, operationSerial = 0;
 async function loadOperations() {
@@ -673,6 +699,8 @@ function populate(item) {
     originalInspection: s.pendingInspection || 0,
     defectivePending: s.defectivePending || 0,
     originalDefective: s.defectivePending || 0,
+    temporaryStock: s.temporaryStock || 0,
+    originalTemporaryStock: s.temporaryStock || 0,
     temporaryInbound: s.temporaryInbound || 0,
     originalTemporary: s.temporaryInbound || 0,
   }));
@@ -747,6 +775,7 @@ async function setReceiptExtra(row, value) {
     error.value = errorMessage(e);
   }
 }
+const transferError = computed(() => draft.value.map(temporaryPreview).find(t => t.error)?.error);
 async function submit() {
   if (saving.value) return;
   error.value = registrationError(draft.value);
@@ -768,6 +797,7 @@ async function submit() {
       ),
       ...procurementTargets(draft.value),
       defectivePendingBySize: Object.fromEntries(draft.value.filter((s) => s.defectivePending !== s.originalDefective).map((s) => [s.sizeCode, s.defectivePending])),
+      temporaryStockBySize: Object.fromEntries(draft.value.filter((s) => s.temporaryStock !== s.originalTemporaryStock).map((s) => [s.sizeCode, s.temporaryStock])),
       temporaryInboundBySize: Object.fromEntries(draft.value.filter((s) => s.temporaryInbound !== s.originalTemporary).map((s) => [s.sizeCode, s.temporaryInbound])),
     });
     markClean();
@@ -827,7 +857,7 @@ const previewRows = computed(() =>
             (previewFilter.value === "stock"
               ? r.stockChanged
               : previewFilter.value === "temporary"
-                ? r.temporaryInboundChanged
+                ? r.temporaryStockChanged || r.temporaryInboundChanged
               : previewFilter.value === "inbound"
                 ? r.pendingInboundChanged
                 : previewFilter.value === "inspection"
@@ -915,7 +945,7 @@ function defectiveReceiptExplanation(product) {
 }
 const receiptExplanation = computed(() => receiptSource.value === 'defective'
   ? defectiveReceiptExplanation(receipt.value)
-  : receiptSource.value === 'temporary' ? '现货增加、临时待入库清零；合同未送、待验货、次品和合格保持不变，各尺码整笔提交。' : '现货增加、合格清零；合同未送、待验货、次品和临时待入库保持不变，各尺码整笔提交。');
+  : receiptSource.value === 'temporary' ? '仅将已保存的临时待入库转为现货并清零，不再扣减临时库存。采购各阶段保持不变。' : '现货增加、合格清零；合同未送、待验货、次品和临时待入库保持不变，各尺码整笔提交。');
 async function prepareReceipt(row, source = 'normal') {
   if (receiving.value || saving.value) return;
   if (editing.value) {
@@ -1014,7 +1044,7 @@ onMounted(async () => {
 .registration-rules li + li { margin-top: 8px; }
 .registration-table { border: 1px solid #e8edf3; border-radius: 8px; --el-table-border-color: #edf0f5; --el-table-header-bg-color: #f7f9fc; --el-table-row-hover-bg-color: #f8faff; }
 .registration-table :deep(th.el-table__cell) { height: 44px; color: #64748b; font-weight: 600; }
-.registration-table :deep(td.el-table__cell) { padding: 14px 0; }
+.registration-table :deep(td.el-table__cell) { padding: 14px 0; vertical-align: top; }
 .registration-table :deep(.registration-row-changed) { --el-table-tr-bg-color: #f8fbff; }
 .registration-size { display: flex; flex-direction: column; align-items: flex-start; padding-left: 4px; }
 .registration-size > strong { color: #334155; font-size: 13px; font-weight: 600; }
@@ -1086,4 +1116,19 @@ onMounted(async () => {
 .m-stock-card{background:white;border:1px solid #e9eef6;border-radius:18px;padding:16px;box-sizing:border-box}.m-stock-card.is-selected{border-color:#9ebcf0;background:#f8fbff}.m-stock-head{border:0;background:none;width:100%;padding:0;display:flex;align-items:center;gap:11px;text-align:left;color:#182b49}.m-stock-head :deep(img){width:43px;height:52px;object-fit:contain;border-radius:9px}.m-stock-copy{flex:1;min-width:0}.m-stock-copy strong{font-size:12px;overflow-wrap:anywhere}.m-stock-copy small{display:block;font-size:10px;color:#9dabbe;margin-top:5px}.m-stock-total{font-size:21px;font-weight:650;white-space:nowrap}.m-stock-total small{display:block;font-size:9px;text-align:right;font-weight:400;color:#a4afbe}.m-stock-sizes{display:flex;gap:7px;margin-top:17px;overflow:auto}.m-stock-sizes button{flex:1;min-width:46px;min-height:57px;border:0;border-radius:10px;background:#f5f8fc;color:#5b7498;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px}.m-stock-sizes span{font-size:9px;color:#a4afc0;overflow-wrap:anywhere}.m-stock-sizes b{font-size:14px;font-weight:550}.m-stock-sizes .is-negative{background:#fff4eb;color:#c08e5f}.m-stock-foot{display:flex;align-items:center;justify-content:space-between;margin-top:10px;font-size:9px;color:#a4afbf;gap:7px}.m-stock-foot :deep(.el-button){font-size:11px;min-height:38px;padding:0 2px}.m-stock-foot .is-negative{color:#c29664}.m-stock-check{width:21px;height:21px;display:grid;place-items:center;border-radius:6px;border:1px solid #c6d5ed;color:#2f69eb;flex:none}.m-stock-batch{position:sticky;bottom:75px;z-index:12;display:flex;align-items:center;justify-content:space-between;background:white;border:1px solid #e3ebf7;border-radius:15px;padding:9px;gap:4px;margin-bottom:13px;box-shadow:0 5px 22px #243c6210}.m-stock-batch strong{font-size:11px}.m-stock-batch :deep(.el-button){font-size:11px;margin:0;min-height:38px}
 .registration-product{padding-bottom:13px}.registration-product h3{font-size:13px}.registration-product__meta{font-size:10px}.registration-guide{font-size:10px;background:#f0f5fc;border:0}.registration-rule-trigger{font-size:10px}.m-registration-sizes{display:flex;gap:7px;overflow:auto;padding:4px 0 16px}.m-registration-sizes button{position:relative;border:1px solid #e0e8f4;border-radius:12px;min-width:47px;min-height:44px;padding:9px 12px;color:#9aabc1;background:white;font-size:12px;flex:none}.m-registration-sizes button.active{background:#2f69eb;color:white;border-color:#2f69eb}.m-registration-sizes button.changed:after{content:'';position:absolute;right:5px;top:5px;width:5px;height:5px;border-radius:50%;background:#e3b486}.m-registration-card{background:white;border:1px solid #e4ebf5;border-radius:18px;padding:17px}.m-registration-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:16px}.m-registration-title strong{font-size:12px;color:#465f82}.m-registration-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px 14px}.m-registration-grid>label{display:flex;flex-direction:column;min-width:0;gap:8px}.m-registration-grid>label>span{font-size:10px;color:#91a3bd}.m-registration-grid :deep(.el-input-number){width:100%}.m-registration-grid :deep(.el-input__wrapper){min-height:46px;border-radius:11px;background:#f8fbff;box-shadow:0 0 0 1px #e2eaf6 inset}.m-registration-grid :deep(input){font-size:16px;text-align:left}.m-registration-grid :deep(.quantity-change){font-size:10px}.m-registration-history{margin-top:18px}.m-registration-history>summary{font-size:12px;color:#6c84a5;min-height:44px;display:flex;align-items:center;justify-content:space-between}.m-registration-history small{font-size:10px;color:#a0aec2}.registration-footer{width:100%;flex-wrap:wrap}.registration-save-note{font-size:10px}.registration-footer__actions{width:100%;display:flex;gap:10px}.registration-footer__actions :deep(.el-button){flex:1;margin:0;min-height:44px;border-radius:12px}.registration-footer__actions :deep(.el-button--primary){flex:1.5}
 }
+
+.metric.temporary, .stock-line.temporary, .m-stock-extra-summary > .temporary,
+.m-registration-grid > label.temporary, :deep(td.temp-cell.el-table__cell) {
+  background-color: #fffbeb;
+}
+.m-registration-grid > label.temporary { padding: 8px; border-radius: 10px; }
+:deep(th.temp-cell.el-table__cell) { background-color: #fef3c7; }
+.metric.temporary > span, .stock-line.temporary > span, .m-stock-extra-summary > .temporary,
+.m-registration-grid > label.temporary > span, :deep(th.temp-cell.el-table__cell) {
+  color: #906000;
+  font-weight: 600;
+}
+.transfer-error { color: #b91c1c; font-size: 12px; line-height: 1.5; font-weight: 600; text-align: left; }
+.m-registration-grid > .full-width,
+.m-registration-grid > .transfer-error { grid-column: 1 / -1; }
 </style>

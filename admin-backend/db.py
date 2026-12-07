@@ -473,7 +473,7 @@ def _build_product_bundles(product_ids: list[int], *, include_contract_pending: 
     )
     size_price_rows = _fetch_all(
         """
-        SELECT product_id, size_code, price, stock, contract_pending, pending_inbound, pending_inspection, temporary_inbound, defective_pending, weight_grams, sort_order
+        SELECT product_id, size_code, price, stock, contract_pending, pending_inbound, pending_inspection, temporary_stock, temporary_inbound, defective_pending, weight_grams, sort_order
         FROM product_size_prices
         WHERE product_id = ANY(%s)
         ORDER BY product_id, sort_order, id
@@ -515,6 +515,7 @@ def _build_product_bundles(product_ids: list[int], *, include_contract_pending: 
             size_price["contractPending"] = int(row["contract_pending"] or 0)
             size_price["pendingInbound"] = int(row["pending_inbound"] or 0)
             size_price["pendingInspection"] = int(row["pending_inspection"] or 0)
+            size_price["temporaryStock"] = int(row["temporary_stock"])
             size_price["temporaryInbound"] = int(row["temporary_inbound"])
             size_price["defectivePending"] = int(row["defective_pending"])
             key = (int(row['product_id']), row['size_code'])
@@ -830,7 +831,7 @@ def _write_product_details(cur: Any, product_id: int, payload: dict[str, Any]) -
     # values attached to existing real size codes instead of resetting them.
     cur.execute(
         """
-        SELECT size_code, stock, contract_pending, pending_inbound, pending_inspection, temporary_inbound, defective_pending, weight_grams
+        SELECT size_code, stock, contract_pending, pending_inbound, pending_inspection, temporary_stock, temporary_inbound, defective_pending, weight_grams
         FROM product_size_prices
         WHERE product_id = %s
         FOR UPDATE
@@ -842,6 +843,7 @@ def _write_product_details(cur: Any, product_id: int, payload: dict[str, Any]) -
     existing_contract_pending = {str(row["size_code"]): int(row["contract_pending"] or 0) for row in existing_size_rows}
     existing_inbound = {str(row["size_code"]): int(row["pending_inbound"] or 0) for row in existing_size_rows}
     existing_inspection = {str(row["size_code"]): int(row["pending_inspection"] or 0) for row in existing_size_rows}
+    existing_temporary_stock = {str(row["size_code"]): int(row["temporary_stock"]) for row in existing_size_rows}
     existing_temporary = {str(row["size_code"]): int(row["temporary_inbound"]) for row in existing_size_rows}
     existing_defective = {str(row["size_code"]): int(row["defective_pending"]) for row in existing_size_rows}
     normalized_size_prices = _normalize_size_prices(payload.get("sizePrices"), payload.get("sizes", []))
@@ -858,10 +860,14 @@ def _write_product_details(cur: Any, product_id: int, payload: dict[str, Any]) -
     protected = {r['size_code'] for r in cur.fetchall()} | {r['size_code'] for r in existing_size_rows if r['stock'] < 0}
     if protected - next_size_codes:
         raise ValueError('不能删除或改掉仍有欠货或未履约订单引用的尺码：' + ', '.join(sorted(protected-next_size_codes)))
+    removed_temporary = [s for s in existing_temporary if s not in next_size_codes
+                         and (existing_temporary_stock[s] or existing_temporary[s])]
+    if removed_temporary:
+        raise ValueError('仍有临时库存或临时待入库的尺码不能删除或改名：' + ', '.join(removed_temporary))
     removed_pending = [
         size_code
         for size_code, amount in existing_contract_pending.items()
-        if size_code not in next_size_codes and (amount > 0 or existing_inbound.get(size_code,0) > 0 or existing_inspection.get(size_code,0) > 0 or existing_temporary.get(size_code,0) > 0 or existing_defective.get(size_code,0) > 0)
+        if size_code not in next_size_codes and (amount > 0 or existing_inbound.get(size_code,0) > 0 or existing_inspection.get(size_code,0) > 0 or existing_defective.get(size_code,0) > 0)
     ]
     if removed_pending:
         raise ValueError(
@@ -905,8 +911,8 @@ def _write_product_details(cur: Any, product_id: int, payload: dict[str, Any]) -
         cur.execute(
             """
             INSERT INTO product_size_prices
-              (product_id, size_code, price, stock, contract_pending, pending_inbound, pending_inspection, temporary_inbound, defective_pending, weight_grams, sort_order)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+              (product_id, size_code, price, stock, contract_pending, pending_inbound, pending_inspection, temporary_stock, temporary_inbound, defective_pending, weight_grams, sort_order)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 product_id,
@@ -916,6 +922,7 @@ def _write_product_details(cur: Any, product_id: int, payload: dict[str, Any]) -
                 contract_pending,
                 existing_inbound.get(item["sizeCode"], 0),
                 existing_inspection.get(item["sizeCode"], 0),
+                existing_temporary_stock.get(item["sizeCode"], 0),
                 existing_temporary.get(item["sizeCode"], 0),
                 existing_defective.get(item["sizeCode"], 0),
                 item.get("weightGrams", existing_weights.get(item["sizeCode"])),
@@ -1105,6 +1112,14 @@ def update_product(product_id: int, payload: dict[str, Any]) -> dict[str, Any] |
 
 
 
+def temporary_balance(size_code, base, previous, target):
+    """The entered balance is before the transfer; pending is an absolute target."""
+    moved = target - previous
+    if moved > base:
+        raise ValueError(f'{size_code}：临时库存剩余 {base} 件，本次需转入 {moved} 件，还差 {moved-base} 件。')
+    return _parse_non_negative_int(base - moved, '临时库存')
+
+
 def update_product_inventory(
     product_id: int,
     size_stocks: dict[str, Any],
@@ -1114,6 +1129,7 @@ def update_product_inventory(
     temporary_inbound_by_size: dict[str, Any] | None = None,
     defective_pending_by_size: dict[str, Any] | None = None,
     receipt_extra_by_size: dict[str, Any] | None = None,
+    temporary_stock_by_size: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     normalized: dict[str, int] = {}
     for size_code, stock_value in (size_stocks or {}).items():
@@ -1134,10 +1150,11 @@ def update_product_inventory(
 
     normalized_inbound = {str(size): _parse_non_negative_int(value, f"pending inbound for {size}") for size, value in (pending_inbound_by_size or {}).items()}
     inspection = {str(k): _parse_non_negative_int(v,"待验货") for k,v in (pending_inspection_by_size or {}).items()}
+    temporary_stock = {str(k): _parse_non_negative_int(v, "临时库存") for k, v in (temporary_stock_by_size or {}).items()}
     temporary = {str(k): _parse_non_negative_int(v, "临时待入库") for k,v in (temporary_inbound_by_size or {}).items()}
     defective = {str(k): _parse_non_negative_int(v, "次品") for k,v in (defective_pending_by_size or {}).items()}
     receipt_extra = {str(k): _parse_non_negative_int(v, "本次超收") for k,v in (receipt_extra_by_size or {}).items()}
-    if not normalized and not normalized_contract_pending and not normalized_inbound and not inspection and not temporary and not defective:
+    if not normalized and not normalized_contract_pending and not normalized_inbound and not inspection and not temporary_stock and not temporary and not defective:
         raise ValueError("Missing field: sizeStocks")
 
     with get_connection() as conn:
@@ -1148,7 +1165,7 @@ def update_product_inventory(
 
             cur.execute(
                 """
-                SELECT size_code, stock, contract_pending, pending_inbound, pending_inspection, temporary_inbound, defective_pending
+                SELECT size_code, stock, contract_pending, pending_inbound, pending_inspection, temporary_stock, temporary_inbound, defective_pending
                 FROM product_size_prices
                 WHERE product_id = %s
                 ORDER BY sort_order, id
@@ -1161,12 +1178,13 @@ def update_product_inventory(
                 raise ValueError("Product has no size inventory")
 
             existing_sizes = [str(row["size_code"]) for row in rows]
-            requested = set(normalized) | set(normalized_contract_pending) | set(normalized_inbound) | set(inspection) | set(temporary) | set(defective) | set(receipt_extra)
+            requested = set(normalized) | set(normalized_contract_pending) | set(normalized_inbound) | set(inspection) | set(temporary_stock) | set(temporary) | set(defective) | set(receipt_extra)
             unknown_sizes = sorted(requested - set(existing_sizes))
             if unknown_sizes:
                 raise ValueError(f"Unknown sizes: {', '.join(unknown_sizes)}")
 
-            ledger = inventory_overdelivery.states(cur, [product_id])
+            has_transfers = normalized_contract_pending or normalized_inbound or inspection or receipt_extra
+            ledger = inventory_overdelivery.states(cur, [product_id]) if has_transfers else {}
 
             for row in rows:
                 size_code = row['size_code']
@@ -1175,14 +1193,22 @@ def update_product_inventory(
                 updates = {}
                 for values,key in [(normalized_contract_pending,'contractPending'),(normalized_inbound,'pendingInbound'),(inspection,'pendingInspection'),(receipt_extra,'receiptExtra')]:
                     if size_code in values: updates[key]=values[size_code]
-                key = (product_id, size_code)
-                state_row = inventory_overdelivery.attach(row, ledger.get(key))
-                pending, inspect, inbound, excess = inventory_overdelivery.transition(state_row, updates)
+                pending, inspect, inbound = row['contract_pending'], row['pending_inspection'], row['pending_inbound']
+                if updates:
+                    state_row = inventory_overdelivery.attach(row, ledger.get((product_id, size_code)))
+                    pending, inspect, inbound, excess = inventory_overdelivery.transition(state_row, updates)
+                    if any(value != state_row[field] for field, value in excess.items()):
+                        inventory_overdelivery.save(cur, product_id, size_code, excess)
                 next_defective = defective.get(size_code, row['defective_pending'])
-                validate_defective_reservation(next_defective, inspect, size_code)
-                cur.execute("UPDATE product_size_prices SET stock=%s,contract_pending=%s,pending_inspection=%s,pending_inbound=%s,temporary_inbound=%s,defective_pending=%s WHERE product_id=%s AND size_code=%s", (stock,pending,inspect,inbound,temporary.get(size_code,row['temporary_inbound']),next_defective,product_id,size_code))
-                if any(value != state_row[field] for field,value in excess.items()):
-                    inventory_overdelivery.save(cur, product_id, size_code, excess)
+                if updates or size_code in defective:
+                    validate_defective_reservation(next_defective, inspect, size_code)
+                target = temporary.get(size_code, row['temporary_inbound'])
+                remaining = temporary_balance(size_code, temporary_stock.get(size_code, row['temporary_stock']),
+                                              row['temporary_inbound'], target)
+                cur.execute('''UPDATE product_size_prices SET stock=%s, contract_pending=%s, pending_inspection=%s,
+                               pending_inbound=%s, temporary_stock=%s, temporary_inbound=%s, defective_pending=%s
+                               WHERE product_id=%s AND size_code=%s''',
+                            (stock, pending, inspect, inbound, remaining, target, next_defective, product_id, size_code))
 
             cur.execute(
                 "SELECT COALESCE(SUM(stock), 0) AS total_stock FROM product_size_prices WHERE product_id = %s",
@@ -1232,7 +1258,7 @@ def apply_inventory_import(rows: list[dict[str, Any]]) -> dict[str, int]:
                        COALESCE(NULLIF(pt.name, ''), NULLIF(pte.name, ''), p.product_code, p.sku, '') AS title,
                        psp.size_code,
                        psp.stock,
-                       psp.contract_pending, psp.pending_inbound, psp.pending_inspection, psp.temporary_inbound, psp.defective_pending
+                       psp.contract_pending, psp.pending_inbound, psp.pending_inspection, psp.temporary_stock, psp.temporary_inbound, psp.defective_pending
                     FROM product_size_prices psp
                     JOIN products p ON p.id = psp.product_id
                     JOIN product_categories pc ON pc.id = p.category_id
@@ -1308,7 +1334,7 @@ def delete_product(product_id: int) -> dict[str, Any] | None:
                 if order_row and int(order_row["total"]) > 0:
                     has_related_orders = True
 
-                cur.execute('SELECT 1 FROM product_size_prices WHERE product_id=%s AND (stock<0 OR contract_pending>0 OR pending_inspection>0 OR pending_inbound>0 OR temporary_inbound>0 OR defective_pending>0) LIMIT 1', (product_id,))
+                cur.execute('SELECT 1 FROM product_size_prices WHERE product_id=%s AND (stock<0 OR contract_pending>0 OR pending_inspection>0 OR pending_inbound>0 OR temporary_stock>0 OR temporary_inbound>0 OR defective_pending>0) LIMIT 1', (product_id,))
                 if cur.fetchone():
                     has_related_orders = True
                 cur.execute('SELECT 1 FROM inventory_overdelivery WHERE product_id=%s AND (used>0 OR normal_received>0) LIMIT 1', (product_id,))
@@ -2629,6 +2655,7 @@ IMPORT_FIELDS = {
     'contractPending': ('originalContractPending', 'contract_pending', '合同未送'),
     'pendingInspection': ('originalPendingInspection', 'pending_inspection', '待验货'),
     'pendingInbound': ('originalPendingInbound', 'pending_inbound', '合格'),
+    'temporaryStock': ('originalTemporaryStock', 'temporary_stock', '临时库存'),
     'temporaryInbound': ('originalTemporaryInbound', 'temporary_inbound', '临时待入库'),
 }
 IMPORT_STAGES = ('contractPending','pendingInspection','pendingInbound')
@@ -2640,6 +2667,19 @@ def inventory_import_changes(row, current):
     changes = {}
     stage_edits = {k:v for k,v in edits.items() if k in IMPORT_STAGES}
     markers = None
+    if 'temporaryStock' in edits or 'temporaryInbound' in edits:
+        # Conflict-check both sides of a transfer. Older files have no source column.
+        for key in ('temporaryStock', 'temporaryInbound'):
+            original, field, label = IMPORT_FIELDS[key]
+            if original in row and current[field] != row[original]:
+                raise ValueError(f'{label}已变化，请重新导出')
+        base = edits.pop('temporaryStock', current['temporary_stock'])
+        target = edits.pop('temporaryInbound', current['temporary_inbound'])
+        remaining = temporary_balance(row['sizeCode'], base, current['temporary_inbound'], target)
+        if remaining != current['temporary_stock']:
+            changes['temporaryStock'] = remaining
+        if target != current['temporary_inbound']:
+            changes['temporaryInbound'] = target
     for key, value in edits.items():
         original, field, label = IMPORT_FIELDS[key]
         if current[field] not in (row[original],value):

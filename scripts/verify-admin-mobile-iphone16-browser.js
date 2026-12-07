@@ -60,7 +60,7 @@ async (page) => {
   await page.getByRole('button',{name:'登记数量',exact:true}).first().click();
   const registration = page.getByRole('dialog',{name:'登记库存与到货进度',exact:true});
   await registration.getByRole('spinbutton',{name:'现货余额 M',exact:true}).waitFor();
-  for(const label of ['现货余额','合同未送','待验货','次品','合格','临时待入库'])
+  for(const label of ['现货余额','合同未送','待验货','次品','合格','临时库存','临时待入库'])
     check(await registration.getByRole('spinbutton',{name:label+' M',exact:true}).isVisible(),'Missing stage '+label);
   await registration.getByRole('button',{name:'取消',exact:true}).click();
   await visit('/finance');
