@@ -27,6 +27,7 @@ STOCK_COLUMNS = [
     ('shortageUnits', '欠货件数', 16, '#,##0'), ('shortageSizeCount', '欠货尺码数', 16, '#,##0'),
     ('contractPending', '合同未送', 16, '#,##0'), ('pendingInspection', '待验货', 16, '#,##0'),
     ('pendingInbound', '合格', 16, '#,##0'), ('defectivePending', '待打回次品', 16, '#,##0'),
+    ('temporaryStock', '临时库存', 16, '#,##0'),
     ('temporaryInbound', '临时待入库', 16, '#,##0'),
 ]
 HEADER_ROW = 1
@@ -77,18 +78,22 @@ def build_workbook(data):
     total_row = sheet.max_row
     for col, (key, _, width, number_format) in enumerate(columns, 1):
         sheet.column_dimensions[get_column_letter(col)].width = width
+        temporary = key in ('temporaryStock', 'temporaryInbound')
+        header_color = '906000' if temporary else 'FFFFFF'
         for row in range(HEADER_ROW, total_row + 1):
             cell = sheet.cell(row, col)
             heading = row in {HEADER_ROW, total_row}
             cell.font = Font(name='Microsoft YaHei', size=11, bold=heading,
-                             color='FFFFFF' if row == HEADER_ROW else '1E293B')
+                             color=header_color if row == HEADER_ROW else '1E293B')
             cell.alignment = Alignment(vertical='center', wrap_text=True,
                                        horizontal='left' if key in {'styleCode', 'name', 'risk'} else 'right')
             if row > HEADER_ROW:
                 cell.number_format = number_format
                 if key == 'styleCode':
                     cell.data_type = 's'
-            if row == HEADER_ROW:
+            if temporary:
+                cell.fill = PatternFill('solid', fgColor='FEF3C7' if heading else 'FFFBEB')
+            elif row == HEADER_ROW:
                 cell.fill = PatternFill('solid', fgColor='243850')
             elif row == total_row or row % 2 == 0:
                 cell.fill = PatternFill('solid', fgColor='EFF6FF' if row == total_row else 'F8FAFC')

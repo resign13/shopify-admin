@@ -10,7 +10,10 @@ db = fixtures.db
 
 
 class InventoryOperationsTest(unittest.TestCase):
-    setUp = fixtures.WorkbenchTest.setUp
+    def setUp(self):
+        fixtures.WorkbenchTest.setUp(self)
+        db._fetch_all('UPDATE product_size_prices SET temporary_stock=100 WHERE product_id=1 RETURNING id')
+
     call = fixtures.WorkbenchTest.call
     detail = fixtures.WorkbenchTest.detail
 
@@ -35,6 +38,7 @@ class InventoryOperationsTest(unittest.TestCase):
         self.assertEqual(sizes['M']['stock'], {'field': 'stock', 'before': 10, 'after': -5, 'delta': -15})
         self.assertEqual(sizes['M']['contractPending']['delta'], -2)
         self.assertEqual(sizes['M']['pendingInspection']['delta'], 2)
+        self.assertEqual(sizes['M']['temporaryStock'], {'field':'temporaryStock','before':100,'after':92,'delta':-8})
         self.assertEqual(sizes['M']['temporaryInbound']['delta'], 8)
         self.assertEqual(sizes['L']['temporaryInbound']['delta'], 3)
         self.assertNotIn('password', repr(row))

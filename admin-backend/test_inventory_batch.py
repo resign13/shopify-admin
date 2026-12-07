@@ -54,7 +54,7 @@ class InventoryBatchTest(unittest.TestCase):
 
     def test_temporary_and_defective_sources_do_not_mix(self):
         for i in (1, 2):
-            self.register(i, defectivePendingBySize={'M': 3}, temporaryInboundBySize={'L': 4})
+            self.register(i, defectivePendingBySize={'M': 3}, temporaryStockBySize={'L': 10}, temporaryInboundBySize={'L': 4})
         before_stock = self.detail()['stock']
         result = self.execute(self.body(source='defective'), 'defective')
         self.assertEqual(result.status_code, 200, result.json)
@@ -72,6 +72,9 @@ class InventoryBatchTest(unittest.TestCase):
         result = self.execute(self.body(source='temporary'), 'temporary')
         self.assertEqual(result.status_code, 200, result.json)
         self.assertEqual(result.json['units'], 8)
+        for i in (1, 2):
+            size = next(s for s in self.detail(i)['sizePrices'] if s['sizeCode'] == 'L')
+            self.assertEqual((size['temporaryStock'], size['temporaryInbound']), (6, 0))
         self.assertEqual(self.detail()['stock'], before_stock + 4)
         self.assertEqual(sum(s['pendingInbound'] for s in self.detail()['sizePrices']), 6)
 
@@ -89,7 +92,7 @@ class InventoryBatchTest(unittest.TestCase):
 
     def test_stale_one_product_rolls_back_entire_selection(self):
         body = self.body()
-        self.register(2, temporaryInboundBySize={'M': 1})
+        self.register(2, temporaryStockBySize={'M': 1}, temporaryInboundBySize={'M': 1})
         before = [self.detail(i) for i in (1, 2)]
         response = self.execute(body)
         self.assertEqual(response.status_code, 409, response.json)

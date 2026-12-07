@@ -84,7 +84,7 @@ def _style_history_exists(args, start, end):
 
 def _style_catalog_parts(args, sales, velocity, style_code: str | None = None):
     style_sql = _style_code_sql('p')
-    inventory_visible = '(p.is_active = TRUE OR EXISTS(SELECT 1 FROM product_size_prices debt WHERE debt.product_id=p.id AND (debt.stock<0 OR debt.contract_pending>0 OR debt.pending_inspection>0 OR debt.pending_inbound>0 OR debt.temporary_inbound>0 OR debt.defective_pending>0)))'
+    inventory_visible = '(p.is_active = TRUE OR EXISTS(SELECT 1 FROM product_size_prices debt WHERE debt.product_id=p.id AND (debt.stock<0 OR debt.contract_pending>0 OR debt.pending_inspection>0 OR debt.pending_inbound>0 OR debt.temporary_stock>0 OR debt.temporary_inbound>0 OR debt.defective_pending>0)))'
     history, report_params = _style_history_exists(args, *sales)
     recent_history, recent_params = _style_history_exists(args, *velocity)
     where, params = [], []
@@ -159,7 +159,7 @@ def _style_sales_join(args, start: date, end: date):
 def _style_row(row):
     result = dict(row)
     for key in ('units', 'velocityUnits', 'orders', 'customers', 'stock', 'contractPending',
-                'pendingInspection', 'pendingInbound', 'temporaryInbound', 'defectivePending', 'colorSkuCount', 'sizeCount', 'emptySizeCount', 'availableStock', 'shortageUnits', 'shortageSizeCount'):
+                'pendingInspection', 'pendingInbound', 'temporaryStock', 'temporaryInbound', 'defectivePending', 'colorSkuCount', 'sizeCount', 'emptySizeCount', 'availableStock', 'shortageUnits', 'shortageSizeCount'):
         if key in result:
             result[key] = int(result[key] or 0)
     for key in ('amount', 'averageDailyUnits'):
@@ -204,6 +204,7 @@ def style_performance(args, *, paginate=True):
                COALESCE(SUM(psp.contract_pending),0) AS contract_pending,
                COALESCE(SUM(psp.pending_inspection),0) AS pending_inspection,
                COALESCE(SUM(psp.pending_inbound),0) AS pending_inbound,
+               COALESCE(SUM(psp.temporary_stock),0) AS temporary_stock,
                COALESCE(SUM(psp.temporary_inbound),0) AS temporary_inbound,
                COALESCE(SUM(psp.defective_pending),0) AS defective_pending
         FROM product_catalog pc
@@ -230,7 +231,7 @@ def style_performance(args, *, paginate=True):
       ),
       metrics AS (
         SELECT c.style_code, c.name, c.color_sku_count, c.size_count, c.empty_size_count, c.historical_only,
-               c.stock, c.available_stock, c.shortage_units, c.shortage_size_count, c.contract_pending, c.pending_inspection, c.pending_inbound, c.temporary_inbound, c.defective_pending,
+               c.stock, c.available_stock, c.shortage_units, c.shortage_size_count, c.contract_pending, c.pending_inspection, c.pending_inbound, c.temporary_stock, c.temporary_inbound, c.defective_pending,
                COALESCE(w.units,0) AS units, COALESCE(w.amount,0) AS amount,
                COALESCE(w.orders,0) AS orders, COALESCE(w.customers,0) AS customers,
                COALESCE(v.units,0) AS velocity_units, w.last_sold_at,
@@ -244,7 +245,7 @@ def style_performance(args, *, paginate=True):
       SELECT style_code AS "styleCode", name, units, amount, orders, customers, historical_only AS "historicalOnly",
              velocity_units AS "velocityUnits", average_daily_units AS "averageDailyUnits",
              estimated_days AS "estimatedDays", stock, available_stock AS "availableStock", shortage_units AS "shortageUnits", shortage_size_count AS "shortageSizeCount", contract_pending AS "contractPending",
-             pending_inspection AS "pendingInspection", pending_inbound AS "pendingInbound", temporary_inbound AS "temporaryInbound", defective_pending AS "defectivePending",
+             pending_inspection AS "pendingInspection", pending_inbound AS "pendingInbound", temporary_stock AS "temporaryStock", temporary_inbound AS "temporaryInbound", defective_pending AS "defectivePending",
              color_sku_count AS "colorSkuCount", size_count AS "sizeCount",
              empty_size_count AS "emptySizeCount", last_sold_at AS "lastSoldAt",
              CASE WHEN historical_only THEN 'historical'
@@ -269,7 +270,7 @@ def style_performance(args, *, paginate=True):
         f"SELECT COUNT(*) AS total, COALESCE(SUM(units),0) AS units, COALESCE(SUM(amount),0) AS amount, "
         f'COALESCE(SUM("availableStock"),0) AS available_stock, COALESCE(SUM("shortageUnits"),0) AS shortage_units, COALESCE(SUM("shortageSizeCount"),0) AS shortage_size_count, COALESCE(SUM(stock),0) AS stock, COALESCE(SUM("contractPending"),0) AS contract_pending, '
         f'COALESCE(SUM("pendingInspection"),0) AS pending_inspection, '
-        f'COALESCE(SUM("pendingInbound"),0) AS pending_inbound, COALESCE(SUM("temporaryInbound"),0) AS temporary_inbound, COALESCE(SUM("defectivePending"),0) AS defective_pending FROM ({metrics_sql}) q{risk_filter}',
+        f'COALESCE(SUM("pendingInbound"),0) AS pending_inbound, COALESCE(SUM("temporaryStock"),0) AS temporary_stock, COALESCE(SUM("temporaryInbound"),0) AS temporary_inbound, COALESCE(SUM("defectivePending"),0) AS defective_pending FROM ({metrics_sql}) q{risk_filter}',
         tuple([*base_params, *risk_params]),
     )
     sort_map = {
@@ -300,6 +301,7 @@ def style_performance(args, *, paginate=True):
             'contractPending': int(summary['contract_pending'] or 0),
             'pendingInspection': int(summary['pending_inspection'] or 0),
             'pendingInbound': int(summary['pending_inbound'] or 0),
+            'temporaryStock': int(summary['temporary_stock'] or 0),
             'temporaryInbound': int(summary['temporary_inbound'] or 0),
             'defectivePending': int(summary['defective_pending'] or 0),
         },
@@ -326,6 +328,7 @@ def _style_detail_rows(args, style_code, sales, velocity):
                COALESCE(SUM(psp.contract_pending),0) AS contract_pending,
                COALESCE(SUM(psp.pending_inspection),0) AS pending_inspection,
                COALESCE(SUM(psp.pending_inbound),0) AS pending_inbound,
+               COALESCE(SUM(psp.temporary_stock),0) AS temporary_stock,
                COALESCE(SUM(psp.temporary_inbound),0) AS temporary_inbound,
                COALESCE(SUM(psp.defective_pending),0) AS defective_pending
         FROM product_catalog pc
@@ -348,7 +351,7 @@ def _style_detail_rows(args, style_code, sales, velocity):
       SELECT c.id AS "productId", c.product_code AS "productCode", c.sku, c.color_name AS "colorName",
              c.color_hex AS "colorHex", c.main_image_url AS image, c.name, c.size_count AS "sizeCount", c.historical_only AS "historicalOnly",
              c.empty_size_count AS "emptySizeCount", c.stock, c.available_stock AS "availableStock", c.shortage_units AS "shortageUnits", c.shortage_size_count AS "shortageSizeCount", c.contract_pending AS "contractPending",
-             c.pending_inspection AS "pendingInspection", c.pending_inbound AS "pendingInbound", c.temporary_inbound AS "temporaryInbound", c.defective_pending AS "defectivePending",
+             c.pending_inspection AS "pendingInspection", c.pending_inbound AS "pendingInbound", c.temporary_stock AS "temporaryStock", c.temporary_inbound AS "temporaryInbound", c.defective_pending AS "defectivePending",
              COALESCE(w.units,0) AS units, COALESCE(w.amount,0) AS amount, COALESCE(w.orders,0) AS orders,
              COALESCE(v.units,0) AS "velocityUnits", w.last_sold_at AS "lastSoldAt",
              ROUND(COALESCE(w.units,0)::numeric / %s, 2) AS "averageDailyUnits",
@@ -412,7 +415,7 @@ def _style_size_rows(args, style_code, sales, velocity, product_id: int | None =
       )
       SELECT p.id AS "productId", p.product_code AS "productCode", p.color_name AS "colorName",
              k.size_code AS "sizeCode", s.id IS NULL AS "historicalOnly", s.stock, GREATEST(s.stock,0) AS "availableStock", GREATEST(-s.stock::bigint,0) AS "shortageUnits", (s.stock<0)::int AS "shortageSizeCount", s.contract_pending AS "contractPending",
-             s.pending_inspection AS "pendingInspection", s.pending_inbound AS "pendingInbound", s.temporary_inbound AS "temporaryInbound", s.defective_pending AS "defectivePending",
+             s.pending_inspection AS "pendingInspection", s.pending_inbound AS "pendingInbound", s.temporary_stock AS "temporaryStock", s.temporary_inbound AS "temporaryInbound", s.defective_pending AS "defectivePending",
              COALESCE(w.units,0) AS units, COALESCE(w.amount,0) AS amount,
              COALESCE(v.units,0) AS "velocityUnits",
              ROUND(COALESCE(w.units,0)::numeric / %s, 2) AS "averageDailyUnits",
@@ -633,7 +636,7 @@ def paging(args):
 
 
 def product_where(args, include_inactive=False):
-    conditions, params = ['(p.is_active=TRUE OR EXISTS(SELECT 1 FROM product_size_prices debt WHERE debt.product_id=p.id AND (debt.stock<0 OR debt.contract_pending>0 OR debt.pending_inspection>0 OR debt.pending_inbound>0 OR debt.temporary_inbound>0 OR debt.defective_pending>0)))' if include_inactive else 'p.is_active=TRUE'], []
+    conditions, params = ['(p.is_active=TRUE OR EXISTS(SELECT 1 FROM product_size_prices debt WHERE debt.product_id=p.id AND (debt.stock<0 OR debt.contract_pending>0 OR debt.pending_inspection>0 OR debt.pending_inbound>0 OR debt.temporary_stock>0 OR debt.temporary_inbound>0 OR debt.defective_pending>0)))' if include_inactive else 'p.is_active=TRUE'], []
     status = args.get('status', 'active')
     if not include_inactive and status != 'active':
         if status not in {'inactive', 'all'}:
@@ -667,7 +670,7 @@ def products_page(args, pending=False):
     where, params = product_where(args, include_inactive=pending)
     base = ' FROM products p JOIN product_categories pc ON pc.id=p.category_id WHERE ' + where
     summary = db._fetch_one('SELECT COUNT(*) AS total,COALESCE(SUM(p.stock),0) AS stock,COALESCE(SUM(' + inventory_policy.available_sql('p') + '),0) AS available_stock' + base, tuple(params))
-    sizes = db._fetch_one('SELECT COALESCE(SUM(GREATEST(-s.stock::bigint,0)),0) AS shortage_units,COUNT(*) FILTER(WHERE s.stock<0) AS shortage_sizes,COALESCE(SUM(s.contract_pending),0) AS pending,COALESCE(SUM(s.pending_inbound),0) AS inbound,COALESCE(SUM(s.pending_inspection),0) AS inspection,COALESCE(SUM(s.temporary_inbound),0) AS "temporaryInbound",COALESCE(SUM(s.defective_pending),0) AS "defectivePending",COUNT(*) FILTER(WHERE s.stock=0) AS empty FROM product_size_prices s JOIN products p ON p.id=s.product_id JOIN product_categories pc ON pc.id=p.category_id WHERE '+where, tuple(params))
+    sizes = db._fetch_one('SELECT COALESCE(SUM(GREATEST(-s.stock::bigint,0)),0) AS shortage_units,COUNT(*) FILTER(WHERE s.stock<0) AS shortage_sizes,COALESCE(SUM(s.contract_pending),0) AS pending,COALESCE(SUM(s.pending_inbound),0) AS inbound,COALESCE(SUM(s.pending_inspection),0) AS inspection,COALESCE(SUM(s.temporary_stock),0) AS "temporaryStock",COALESCE(SUM(s.temporary_inbound),0) AS "temporaryInbound",COALESCE(SUM(s.defective_pending),0) AS "defectivePending",COUNT(*) FILTER(WHERE s.stock=0) AS empty FROM product_size_prices s JOIN products p ON p.id=s.product_id JOIN product_categories pc ON pc.id=p.category_id WHERE '+where, tuple(params))
     sorts = {'id': 'p.id', 'stock': 'p.stock', 'price': 'p.price', 'updatedAt': 'p.updated_at', 'sku': 'p.sku'}
     # Category priority always precedes LIMIT/OFFSET, even for older cached
     # table sorts. The explicit category mode retains the former intra-category
@@ -691,6 +694,7 @@ def products_page(args, pending=False):
         totals['contractPending'] = int(sizes['pending'])
         totals['pendingInbound'] = int(sizes['inbound'])
         totals['pendingInspection'] = int(sizes['inspection'])
+        totals['temporaryStock'] = int(sizes['temporaryStock'])
         totals['temporaryInbound'] = int(sizes['temporaryInbound'])
         totals['defectivePending'] = int(sizes['defectivePending'])
     return {'items': items, 'total': summary['total'], 'page': page, 'pageSize': size, 'summary': totals}
@@ -750,7 +754,7 @@ def receive_inventory(product_id, payload, *, source='normal'):
     item = db._fetch_one('SELECT id FROM products WHERE id=%s FOR UPDATE',(product_id,))
     if not item:
         raise ValueError('商品不存在')
-    rows = db._fetch_all('SELECT size_code,stock,contract_pending,pending_inspection,pending_inbound,temporary_inbound FROM product_size_prices WHERE product_id=%s ORDER BY size_code FOR UPDATE',(product_id,))
+    rows = db._fetch_all('SELECT size_code,stock,contract_pending,pending_inspection,pending_inbound,temporary_stock,temporary_inbound FROM product_size_prices WHERE product_id=%s ORDER BY size_code FOR UPDATE',(product_id,))
     field = 'temporary_inbound' if source == 'temporary' else 'pending_inbound'
     if source == 'temporary' and not any(row[field] for row in rows):
         raise ValueError('没有可处理的临时待入库数量')
@@ -768,6 +772,7 @@ def receive_inventory(product_id, payload, *, source='normal'):
                         'contractBefore':row['contract_pending'],'contractAfter':row['contract_pending'],
                         'inspectionBefore':row['pending_inspection'],'inspectionAfter':row['pending_inspection'],
                         'pendingInboundBefore':row['pending_inbound'],'pendingInboundAfter':0 if source=='normal' else row['pending_inbound'],
+                        'temporaryStockBefore':row['temporary_stock'],'temporaryStockAfter':row['temporary_stock'],
                         'temporaryInboundBefore':row['temporary_inbound'],'temporaryInboundAfter':0 if source=='temporary' else row['temporary_inbound']})
     if changes:
         db._fetch_one('UPDATE products SET stock=(SELECT COALESCE(SUM(stock),0) FROM product_size_prices WHERE product_id=%s),updated_at=clock_timestamp() WHERE id=%s RETURNING id',(product_id,product_id))
@@ -897,7 +902,7 @@ def process_inventory_batch(payload, *, source):
     return result
 
 
-INVENTORY_REGISTRATION_FIELDS = ('stock', 'contractPending', 'pendingInspection', 'pendingInbound', 'temporaryInbound', 'defectivePending', 'overdeliveryUsed', 'overdeliveryInspection', 'overdeliveryQualified')
+INVENTORY_REGISTRATION_FIELDS = ('stock', 'contractPending', 'pendingInspection', 'pendingInbound', 'temporaryStock', 'temporaryInbound', 'defectivePending', 'overdeliveryUsed', 'overdeliveryInspection', 'overdeliveryQualified')
 
 
 def record_inventory_registration(before, after, *, operation='registration'):
@@ -1121,7 +1126,7 @@ def dashboard(args):
     countries=db._fetch_all("SELECT COALESCE(NULLIF(o.country,''),'未填写') AS country,COUNT(DISTINCT o.id) AS orders,SUM(CASE WHEN o.currency='CNY' THEN ROUND(i.total_price/o.exchange_rate,2) ELSE i.total_price END) AS amount"+base+' GROUP BY 1 ORDER BY orders DESC,country',tuple(params))
     owner_clause, owner_params = sales_ownership.clause(args.get('_ownerId'))
     global_counts=db._fetch_all('SELECT status,COUNT(*) AS count FROM orders o WHERE '+owner_clause+' GROUP BY status', tuple(owner_params))
-    inventory={} if args.get('_ownerId') is not None else db._fetch_one('SELECT COALESCE(SUM(s.stock),0) AS stock,COALESCE(SUM(GREATEST(s.stock,0)),0) AS "availableStock",COALESCE(SUM(GREATEST(-s.stock::bigint,0)),0) AS "shortageUnits",COUNT(*) FILTER(WHERE s.stock<0) AS "shortageSizeCount",COALESCE(SUM(s.contract_pending),0) AS pending,COALESCE(SUM(s.pending_inspection),0) AS inspection,COALESCE(SUM(s.temporary_inbound),0) AS "temporaryInbound",COALESCE(SUM(s.defective_pending),0) AS "defectivePending",COALESCE(SUM(s.pending_inbound),0) AS inbound,COUNT(*) FILTER(WHERE s.stock=0) AS empty FROM product_size_prices s JOIN products p ON p.id=s.product_id WHERE p.is_active=TRUE OR EXISTS(SELECT 1 FROM product_size_prices debt WHERE debt.product_id=p.id AND (debt.stock<0 OR debt.contract_pending>0 OR debt.pending_inspection>0 OR debt.pending_inbound>0 OR debt.temporary_inbound>0 OR debt.defective_pending>0))')
+    inventory={} if args.get('_ownerId') is not None else db._fetch_one('SELECT COALESCE(SUM(s.stock),0) AS stock,COALESCE(SUM(GREATEST(s.stock,0)),0) AS "availableStock",COALESCE(SUM(GREATEST(-s.stock::bigint,0)),0) AS "shortageUnits",COUNT(*) FILTER(WHERE s.stock<0) AS "shortageSizeCount",COALESCE(SUM(s.contract_pending),0) AS pending,COALESCE(SUM(s.pending_inspection),0) AS inspection,COALESCE(SUM(s.temporary_stock),0) AS "temporaryStock",COALESCE(SUM(s.temporary_inbound),0) AS "temporaryInbound",COALESCE(SUM(s.defective_pending),0) AS "defectivePending",COALESCE(SUM(s.pending_inbound),0) AS inbound,COUNT(*) FILTER(WHERE s.stock=0) AS empty FROM product_size_prices s JOIN products p ON p.id=s.product_id WHERE p.is_active=TRUE OR EXISTS(SELECT 1 FROM product_size_prices debt WHERE debt.product_id=p.id AND (debt.stock<0 OR debt.contract_pending>0 OR debt.pending_inspection>0 OR debt.pending_inbound>0 OR debt.temporary_stock>0 OR debt.temporary_inbound>0 OR debt.defective_pending>0))')
     recent_args={**dict(args),'dateFrom':start.isoformat(),'dateTo':end.isoformat()}
     status_counts=_order_status_counts(recent_args)
     recent_orders=_order_page_items(recent_args, 5)

@@ -26,7 +26,7 @@ async (page) => {
   const activeDrawer = name => page.getByRole('dialog', {name, exact: true});
   const waitCleanDrawer = async drawer => drawer.waitFor({state:'hidden'});
   const values = product => product.sizePrices.map(row => Object.fromEntries(
-    ['sizeCode','stock','contractPending','pendingInspection','defectivePending','pendingInbound','temporaryInbound'].map(key=>[key,row[key] || 0])));
+    ['sizeCode','stock','contractPending','pendingInspection','defectivePending','pendingInbound','temporaryStock','temporaryInbound'].map(key=>[key,row[key] || 0])));
   const original = (await api('inventory/1')).product;
   check(original.sku === 'GT-2026-1', 'isolated fixture identity verified before writes');
   const baseline = structuredClone(original), size = original.sizePrices[0].sizeCode;
@@ -121,7 +121,7 @@ async (page) => {
     await page.locator('.m-stock-card').first().getByRole('button',{name:'登记',exact:true}).click();
     const registration = activeDrawer('登记库存');
     await page.getByTestId('mobile-inventory-registration').waitFor();
-    check(await registration.getByRole('spinbutton').count()===6,'single real-size registration exposes exactly six stage controls');
+    check(await registration.getByRole('spinbutton').count()===7,'single real-size registration exposes exactly seven stage controls');
     await registration.getByRole('spinbutton',{name:'待验货 '+size,exact:true}).fill(String(baseline.sizePrices[0].pendingInspection+1));
     await registration.getByRole('spinbutton',{name:'待验货 '+size,exact:true}).press('Tab');
     check(Number(await registration.getByRole('spinbutton',{name:'合同未送 '+size,exact:true}).inputValue())===baseline.sizePrices[0].contractPending-1,'real inspection-stage increase deducts contract-pending quantity');
@@ -129,6 +129,7 @@ async (page) => {
     await registration.getByRole('spinbutton',{name:'合格 '+size,exact:true}).press('Tab');
     check(Number(await registration.getByRole('spinbutton',{name:'待验货 '+size,exact:true}).inputValue())===baseline.sizePrices[0].pendingInspection,'qualified increase consumes the transferable inspection quantity');
     if(baseline.sizePrices.length>1){await registration.locator('.m-registration-sizes button').nth(1).click();await registration.locator('.m-registration-sizes button').first().click();}
+    await registration.getByRole('spinbutton',{name:'临时库存 '+size,exact:true}).fill(String(baseline.sizePrices[0].temporaryStock+2));
     await registration.getByRole('spinbutton',{name:'临时待入库 '+size,exact:true}).fill(String(baseline.sizePrices[0].temporaryInbound+2));
     await screenshot('inventory-registration');
     const saved = page.waitForResponse(r=>r.url().endsWith('/api/admin/inventory/1')&&r.request().method()==='PUT');
@@ -146,6 +147,7 @@ async (page) => {
     await batch.getByRole('button',{name:'确认入库',exact:true}).click();
     check((await received).ok(),'mobile selected-product temporary inbound uses the existing atomic endpoint');
     const afterBatch = (await api('inventory/1')).product;
+    check(afterBatch.sizePrices[0].temporaryStock===baseline.sizePrices[0].temporaryStock,'temporary receipt does not deduct the transfer twice');
     check(afterBatch.sizePrices[0].temporaryInbound===0,'temporary inbound clears only its saved source stage');
     await page.getByRole('button',{name:'库存操作',exact:true}).click();
     const download=page.waitForEvent('download');await page.getByRole('button',{name:'导出库存',exact:true}).click();
@@ -164,11 +166,21 @@ async (page) => {
       cleanup.push('dedicated test order canceled');
     }catch(error){cleanup.push('ORDER CLEANUP FAILED: '+error.message);}}
     if(draftId && !createdId){try{await api('orders/drafts/'+draftId,'DELETE',{version:(await api('orders/drafts/'+draftId)).version});cleanup.push('dedicated draft removed');}catch(error){cleanup.push('DRAFT CLEANUP FAILED: '+error.message);}}
-    if(inventoryTouched){try{const current=(await api('inventory/1')).product;
+    if(inventoryTouched){try{let current=(await api('inventory/1')).product;
+      // If a check failed before receipt, undo the pending transfer first.
+      if (current.sizePrices[0].temporaryInbound > baseline.sizePrices[0].temporaryInbound) {
+        await api('inventory/1','PUT',{version:current.version,sizeStocks:{},
+          temporaryInboundBySize:{[size]:baseline.sizePrices[0].temporaryInbound}});
+        current=(await api('inventory/1')).product;
+      }
       const fields={stock:'sizeStocks',contractPending:'contractPendingBySize',pendingInspection:'pendingInspectionBySize',defectivePending:'defectivePendingBySize',pendingInbound:'pendingInboundBySize',temporaryInbound:'temporaryInboundBySize'};
       const body={version:current.version};for(const [field,key]of Object.entries(fields))body[key]=Object.fromEntries(baseline.sizePrices.map(row=>[row.sizeCode,row[field]||0]));
+      body.temporaryStockBySize=Object.fromEntries(baseline.sizePrices.map(row=>{
+        const saved=current.sizePrices.find(s=>s.sizeCode===row.sizeCode);
+        return [row.sizeCode,row.temporaryStock+row.temporaryInbound-saved.temporaryInbound];
+      }));
       await api('inventory/1','PUT',body);const restored=(await api('inventory/1')).product;
-      check(JSON.stringify(values(restored))===JSON.stringify(values(baseline)),'base product six-stage values restored after isolated checks');cleanup.push('base product quantities restored');
+      check(JSON.stringify(values(restored))===JSON.stringify(values(baseline)),'base product seven-stage values restored after isolated checks');cleanup.push('base product quantities restored');
     }catch(error){cleanup.push('INVENTORY CLEANUP FAILED: '+error.message);}}
     page.off('pageerror',errorListener);
   }

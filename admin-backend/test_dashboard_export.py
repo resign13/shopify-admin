@@ -104,13 +104,19 @@ class DashboardExportTest(unittest.TestCase):
                 expected = self.data(**query)
                 sheet = self.workbook(**query)
                 rows = self.records(sheet)
+                for col in sheet[1]:
+                    if col.value in ('临时库存', '临时待入库'):
+                        self.assertTrue(col.font.color.rgb.endswith('906000'))
+                        for n in (1, 2, sheet.max_row):
+                            expected_fill = 'FEF3C7' if n in (1, sheet.max_row) else 'FFFBEB'
+                            self.assertTrue(sheet.cell(n, col.column).fill.fgColor.rgb.endswith(expected_fill))
                 self.assertEqual([r['款号'] for r in rows], [r['styleCode'] for r in expected['items']])
                 for row, item in zip(rows, expected['items']):
                     for label, key in [('销量（件）', 'units'), ('商品金额（USD，不含运费）', 'amount'),
                                        ('现货余额', 'stock'), ('可用现货', 'availableStock'), ('欠货件数', 'shortageUnits'),
                                        ('合同未送', 'contractPending'), ('待验货', 'pendingInspection'),
                                        ('合格', 'pendingInbound'), ('待打回次品', 'defectivePending'),
-                                       ('临时待入库', 'temporaryInbound'), ('日均销量（件）', 'averageDailyUnits')]:
+                                       ('临时库存', 'temporaryStock'), ('临时待入库', 'temporaryInbound'), ('日均销量（件）', 'averageDailyUnits')]:
                         self.assertEqual(row[label], item[key], label)
 
     def test_personal_scope_does_not_export_company_stock_or_other_owner_sales(self):

@@ -35,7 +35,7 @@ async (page) => {
   const dialog=page.getByRole('dialog',{name:'登记库存与到货进度',exact:true});
   const row=dialog.locator('.mobile-record').filter({has:page.getByRole('spinbutton',{name:'现货余额 M',exact:true})});
   await row.waitFor();
-  for(const label of ['现货余额','合同未送','待验货','次品','合格','临时待入库'])check(await row.getByRole('spinbutton',{name:label+' M',exact:true}).isVisible(),'Missing mobile stage '+label);
+  for(const label of ['现货余额','合同未送','待验货','次品','合格','临时库存','临时待入库'])check(await row.getByRole('spinbutton',{name:label+' M',exact:true}).isVisible(),'Missing mobile stage '+label);
   await row.getByRole('spinbutton',{name:'现货余额 M',exact:true}).fill(String(m.stock+1));
   await row.getByRole('spinbutton',{name:'现货余额 M',exact:true}).press('Tab');
   await row.getByRole('spinbutton',{name:'待验货 M',exact:true}).fill(String(m.pendingInspection+1));
@@ -46,7 +46,7 @@ async (page) => {
   await dialog.getByRole('button',{name:'保存修改',exact:true}).click();check((await saved).ok(),'Inventory save failed');await dialog.waitFor({state:'hidden'});
   const after=(await api('inventory/1')).product.sizePrices.find(s=>s.sizeCode==='M');
   check(after.stock===m.stock+1&&after.pendingInspection===m.pendingInspection+1&&after.contractPending===m.contractPending-1,'Saved stages differ from preview');
-  check(after.pendingInbound===m.pendingInbound&&after.temporaryInbound===m.temporaryInbound,'Untouched stages changed');
+  check(after.pendingInbound===m.pendingInbound&&after.temporaryStock===m.temporaryStock&&after.temporaryInbound===m.temporaryInbound,'Untouched stages changed');
   // Batch selection remains a page selection, and confirmation is still atomic.
   await page.getByRole('button',{name:'列表操作',exact:true}).click();
   await page.getByRole('button',{name:'全部勾选',exact:true}).click();

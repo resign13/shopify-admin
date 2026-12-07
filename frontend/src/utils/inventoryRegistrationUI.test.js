@@ -16,9 +16,9 @@ test('quantity labels distinguish unchanged, added, reduced and incomplete draft
 test('changed-size summary counts quantities, not read-only quota information', () => {
   const row = { stock: -5, originalStock: -5, contractPending: 10, originalPending: 10,
     pendingInspection: 8, originalInspection: 8, defectivePending: 3, originalDefective: 3,
-    pendingInbound: 4, originalInbound: 4, temporaryInbound: 7, originalTemporary: 7 };
+    pendingInbound: 4, originalInbound: 4, temporaryStock: 10, originalTemporaryStock: 10, temporaryInbound: 7, originalTemporary: 7 };
   assert.equal(registrationRowChanged(row), false);
-  for (const field of ['stock', 'contractPending', 'pendingInspection', 'defectivePending', 'pendingInbound', 'temporaryInbound']) {
+  for (const field of ['stock', 'contractPending', 'pendingInspection', 'defectivePending', 'pendingInbound', 'temporaryStock', 'temporaryInbound']) {
     assert.equal(registrationRowChanged({ ...row, [field]: row[field] + 1 }), true, field);
   }
   assert.equal(registrationRowChanged({ ...row, overdeliveryUsed: 15, overdeliveryRemaining: 0 }), false);
@@ -46,13 +46,13 @@ test('allowance details are accessible by click and retain all quota fields with
   for (const field of ['contractPending', 'overdeliveryInspection', 'receiptExtra']) {
     assert.match(allowance, new RegExp(`row\\.${field}`));
   }
-  // Desktop retains six fixed columns; the phone renders those same six fields
+  // Desktop retains seven fixed columns; the phone renders those same seven fields
   // for its selected real size with a single v-for quantity-change component.
   const desktopRegistration = view.match(/<AdaptiveTable v-else :data="draft"[\s\S]*?<\/AdaptiveTable/)[0];
-  assert.equal((desktopRegistration.match(/<InventoryQuantityChange /g) || []).length, 6);
+  assert.equal((desktopRegistration.match(/<InventoryQuantityChange /g) || []).length, 7);
   assert.match(view, /<InventoryInspectionAllowance :row="mobileRegistrationRow"/);
   assert.match(view, /v-for="field in mobileStageFields"/);
-  for (const field of ['stock', 'contractPending', 'pendingInspection', 'defectivePending', 'pendingInbound', 'temporaryInbound']) {
+  for (const field of ['stock', 'contractPending', 'pendingInspection', 'defectivePending', 'pendingInbound', 'temporaryStock', 'temporaryInbound']) {
     assert.match(view, new RegExp(`key:'${field}'`));
   }
 });

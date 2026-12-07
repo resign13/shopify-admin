@@ -351,7 +351,8 @@
               }}</strong>
             </div>
             <div v-if="!stylePersonalScope"><span>待打回次品</span><strong>{{ number(stylePerformance.summary?.defectivePending) }}</strong></div>
-            <div v-if="!stylePersonalScope"><span>临时待入库</span><strong>{{ number(stylePerformance.summary?.temporaryInbound) }}</strong></div>
+            <div v-if="!stylePersonalScope" class="temporary"><span>临时库存</span><strong>{{ number(stylePerformance.summary?.temporaryStock) }}</strong></div>
+            <div v-if="!stylePersonalScope" class="temporary"><span>临时待入库</span><strong>{{ number(stylePerformance.summary?.temporaryInbound) }}</strong></div>
           </div>
           <ElEmpty
             v-if="!stylePerformance.items.length"
@@ -493,7 +494,7 @@
               <span>颜色 SKU</span
               ><strong>{{ styleDetail.items.length }}</strong>
             </div>
-            <div v-for="item in styleInventoryMetrics" :key="item.key">
+            <div v-for="item in styleInventoryMetrics" :key="item.key" :class="{temporary: item.temporary}">
               <span>{{ item.label }}</span
               ><strong>{{
                 number(
@@ -538,7 +539,7 @@
                     ><ElTableColumn
                       v-for="item in styleInventoryMetrics"
                       :key="item.key"
-                      :prop="item.key"
+                      :prop="item.key" :class-name="item.temporary ? 'temp-cell' : ''"
                       :label="item.label"
                       width="86"
                       align="right"
@@ -580,7 +581,7 @@
               v-for="item in styleInventoryMetrics"
               :key="item.key"
               :label="item.label"
-              :prop="item.key"
+              :prop="item.key" :class-name="item.temporary ? 'temp-cell' : ''"
               width="86"
               align="right"
             />
@@ -679,7 +680,8 @@
           <span>零库存尺码</span><strong>{{ data.snapshot.empty }}</strong>
         </div>
         <div v-if="!personalScope"><span>待打回次品</span><strong>{{ number(data.snapshot.defectivePending) }}</strong></div>
-        <div v-if="!personalScope"><span>临时待入库</span><strong>{{ number(data.snapshot.temporaryInbound) }}</strong></div>
+        <div v-if="!personalScope" class="temporary"><span>临时库存</span><strong>{{ number(data.snapshot.temporaryStock) }}</strong></div>
+        <div v-if="!personalScope" class="temporary"><span>临时待入库</span><strong>{{ number(data.snapshot.temporaryInbound) }}</strong></div>
       </div>
     </section>
     <section class="panel">
@@ -805,7 +807,8 @@ const allInventoryMetrics = [
   { key: "pendingInspection", label: "待验货" },
   { key: "defectivePending", label: "次品" },
   { key: "pendingInbound", label: "合格" },
-  { key: "temporaryInbound", label: "临时待入库" },
+  { key: "temporaryStock", label: "临时库存", temporary: true },
+  { key: "temporaryInbound", label: "临时待入库", temporary: true },
 ];
 const stylePersonalScope = computed(() => isPersonalStyleScope(appliedStyleQuery.value, auth.userRole === "sales"));
 const styleInventoryMetrics = computed(() => stylePersonalScope.value ? [] : allInventoryMetrics);
@@ -1332,5 +1335,12 @@ onBeforeUnmount(() => {
     align-items: flex-start;
     flex-direction: column;
   }
+}
+.style-summary-grid > .temporary, .snapshot-grid > .temporary, .style-detail-summary > .temporary,
+:deep(td.temp-cell.el-table__cell) { background-color: #fffbeb; }
+:deep(th.temp-cell.el-table__cell) { background-color: #fef3c7; }
+.temporary > span, :deep(th.temp-cell.el-table__cell) {
+  color: #906000;
+  font-weight: 600;
 }
 </style>

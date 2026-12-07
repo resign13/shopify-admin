@@ -138,11 +138,11 @@ class OverdeliveryTest(unittest.TestCase):
         payload=self.product_payload(1);payload['sizes']=['L','Tall XL'];payload['sizePrices']=[s for s in payload['sizePrices'] if s['sizeCode']!='M']
         self.assertEqual(self.call('products/1','PUT',payload).status_code,400)
 
-    def test_excel_v7_and_legacy_balance_limit(self):
+    def test_excel_v8_and_legacy_balance_limit(self):
         self.prepare()
         raw=self.call('inventory/export').data
         book=load_workbook(io.BytesIO(raw)); sheet=book.active
-        self.assertEqual(sheet['A2'].value,'inventory-v7');self.assertEqual(sheet['T2'].value,115)
+        self.assertEqual(sheet['A2'].value,'inventory-v8');self.assertEqual(sheet['T2'].value,115)
         sheet['O2']=115;sheet['T2']=999999;sheet['U2']=999999
         out=io.BytesIO();book.save(out)
         r=self.upload('preview',out.getvalue());self.assertEqual(r.status_code,200,r.json)
@@ -150,7 +150,12 @@ class OverdeliveryTest(unittest.TestCase):
         r=self.upload('confirm',out.getvalue(),r.json['fileHash'])
         self.assertEqual(r.status_code,200,r.json);self.assertEqual(self.size()['overdeliveryUsed'],15)
         book=load_workbook(io.BytesIO(self.call('inventory/export').data));sheet=book.active
-        sheet['O2']=116;sheet.delete_cols(20,6)
+        sheet['O2']=116
+        for row in range(2, sheet.max_row + 1):
+            sheet[f'Q{row}'] = sheet[f'R{row}'].value
+            sheet[f'R{row}'] = sheet[f'AA{row}'].value
+        sheet['Q1'], sheet['R1'] = '临时待入库', '原始临时待入库'
+        sheet.delete_cols(20, sheet.max_column - 19)
         for row in range(2,sheet.max_row+1):sheet.cell(row,1,'inventory-v5')
         out=io.BytesIO();book.save(out)
         r=self.upload('preview',out.getvalue());self.assertTrue(r.json['errors'])

@@ -69,7 +69,7 @@ def public_inventory(value):
         return [public_inventory(v) for v in value]
     if not isinstance(value, dict):
         return value
-    hidden = {'shortageUnits', 'shortageSizeCount', 'contractPending', 'pendingInspection', 'pendingInbound', 'temporaryInbound', 'defectivePending', 'contractReceived', 'originalContractQuantity', 'overdeliveryLimit', 'overdeliveryUsed', 'overdeliveryRemaining', 'overdeliveryInspection', 'overdeliveryQualified'}
+    hidden = {'shortageUnits', 'shortageSizeCount', 'contractPending', 'pendingInspection', 'pendingInbound', 'temporaryStock', 'temporaryInbound', 'defectivePending', 'contractReceived', 'originalContractQuantity', 'overdeliveryLimit', 'overdeliveryUsed', 'overdeliveryRemaining', 'overdeliveryInspection', 'overdeliveryQualified'}
     result = {k: public_inventory(v) for k, v in value.items() if k not in hidden}
     if 'zeroSizes' in result:
         result['zeroSizes'] += int(value.get('shortageSizeCount', 0))
@@ -81,7 +81,8 @@ def public_inventory(value):
 
 def migrate(cur):
     cur.execute('SELECT pg_advisory_xact_lock(7192031)')
-    # Independent staging quantity: never redistribute stock or procurement stages.
+    # Existing pending receipts remain available, with no retroactive deduction.
+    cur.execute('ALTER TABLE product_size_prices ADD COLUMN IF NOT EXISTS temporary_stock INTEGER NOT NULL DEFAULT 0 CHECK (temporary_stock >= 0)')
     cur.execute('ALTER TABLE product_size_prices ADD COLUMN IF NOT EXISTS temporary_inbound INTEGER NOT NULL DEFAULT 0')
     cur.execute("SELECT 1 FROM pg_constraint WHERE conrelid='product_size_prices'::regclass AND conname='product_size_prices_temporary_inbound_check'")
     if not cur.fetchone():
