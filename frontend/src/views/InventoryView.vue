@@ -5,19 +5,19 @@
     :mobile-description="`${list.total} 个颜色 SKU · 按真实尺码管理`"
     description="商品按分类顺序展示，采购入库与独立临时入库分开登记，清晰掌握尺码到货进度。"
     eyebrow="INVENTORY / 商品与库存"
-    ><template v-if="isPhone"><MobileActionMenu :label="canEdit ? '库存操作' : '库存排序'"><ElButton v-if="canEdit" @click="mobileSelection = !mobileSelection; clearSelection()">{{ mobileSelection ? '退出选择模式' : '批量入库 / 打回' }}</ElButton><ElButton v-if="canEdit" :loading="exporting" @click="exportFile">导出库存</ElButton><ElButton v-if="canEdit" :loading="importing" @click="input.click()">导入库存</ElButton><ElButton @click="list.sort({prop:'stock',order:'descending'})">现货余额降序</ElButton><ElButton @click="list.sort({prop:'stock',order:'ascending'})">现货余额升序</ElButton><ElButton @click="list.sort({prop:'category',order:'ascending'})">默认分类顺序</ElButton></MobileActionMenu><input v-if="canEdit" ref="input" type="file" accept=".xlsx" hidden @change="previewFile"/></template><template v-else><template v-if="canEdit"
-      ><ElButton :loading="exporting" @click="exportFile">{{ inventoryExportPosition == null ? "导出库存" : exportQueueLabel(inventoryExportPosition) }}</ElButton
-      ><ElButton type="primary" :loading="importing" @click="input.click()"
+    ><template v-if="isPhone"><MobileActionMenu :label="canViewStages ? '库存操作' : '库存排序'"><ElButton v-if="canEdit" @click="mobileSelection = !mobileSelection; clearSelection()">{{ mobileSelection ? '退出选择模式' : '批量入库 / 打回' }}</ElButton><ElButton v-if="canViewStages" :loading="exporting" @click="exportFile">{{ exportLabel }}</ElButton><ElButton v-if="canEdit" :loading="importing" @click="input.click()">导入库存</ElButton><ElButton @click="list.sort({prop:'stock',order:'descending'})">现货余额降序</ElButton><ElButton @click="list.sort({prop:'stock',order:'ascending'})">现货余额升序</ElButton><ElButton @click="list.sort({prop:'category',order:'ascending'})">默认分类顺序</ElButton></MobileActionMenu><input v-if="canEdit" ref="input" type="file" accept=".xlsx" hidden @change="previewFile"/></template><template v-else><template v-if="canViewStages"
+      ><ElButton :loading="exporting" @click="exportFile">{{ inventoryExportPosition == null ? exportLabel : exportQueueLabel(inventoryExportPosition) }}</ElButton
+      ><ElButton v-if="canEdit" type="primary" :loading="importing" @click="input.click()"
         >导入库存</ElButton
       ><input
-        ref="input"
+        v-if="canEdit" ref="input"
         type="file"
         accept=".xlsx"
         hidden
         @change="previewFile" /></template
   ></template></PageHeader>
   <p v-if="isPhone && inventoryExportPosition != null" class="small-note" role="status">库存导出：{{ exportQueueLabel(inventoryExportPosition) }}</p>
-  <div v-if="isPhone" class="m-stock-summary"><div><span>现货余额</span><strong>{{ Number(list.summary.stock || 0).toLocaleString() }}<small>件</small></strong></div><div><span>{{ canEdit ? '欠货待处理' : '零库存尺码' }}</span><strong class="is-amber">{{ canEdit ? list.summary.shortageUnits || 0 : list.summary.zeroSizes || 0 }}<small>{{ canEdit ? '件' : '个' }}</small></strong></div></div>
+  <div v-if="isPhone" class="m-stock-summary"><div><span>现货余额</span><strong>{{ Number(list.summary.stock || 0).toLocaleString() }}<small>件</small></strong></div><div><span>{{ canViewStages ? '欠货待处理' : '零库存尺码' }}</span><strong class="is-amber">{{ canViewStages ? list.summary.shortageUnits || 0 : list.summary.zeroSizes || 0 }}<small>{{ canViewStages ? '件' : '个' }}</small></strong></div></div>
   <div v-else
     class="metric-grid inventory-overview"
     :class="{'is-expanded': summaryExpanded}"
@@ -29,20 +29,20 @@
     <div class="metric">
       <span>现货余额合计</span><strong>{{ list.summary.stock || 0 }}</strong>
     </div>
-    <div v-if="canEdit" class="metric"><span>可用现货</span><strong>{{ list.summary.availableStock || 0 }}</strong></div>
-    <div v-if="canEdit" class="metric"><span>欠货件数 / 尺码数</span><strong class="negative">{{ list.summary.shortageUnits || 0 }} / {{ list.summary.shortageSizeCount || 0 }}</strong></div>
-    <div v-if="canEdit" class="metric">
+    <div v-if="canViewStages" class="metric"><span>可用现货</span><strong>{{ list.summary.availableStock || 0 }}</strong></div>
+    <div v-if="canViewStages" class="metric"><span>欠货件数 / 尺码数</span><strong class="negative">{{ list.summary.shortageUnits || 0 }} / {{ list.summary.shortageSizeCount || 0 }}</strong></div>
+    <div v-if="canViewStages" class="metric">
       <span>合同未送合计</span
       ><strong>{{ list.summary.contractPending || 0 }}</strong>
     </div>
-    <div v-if="canEdit" class="metric">
+    <div v-if="canViewStages" class="metric">
       <span>待验货合计</span
       ><strong>{{ list.summary.pendingInspection || 0 }}</strong>
     </div>
-    <div v-if="canEdit" class="metric">
+    <div v-if="canViewStages" class="metric">
       <span>待打回次品</span><strong>{{ list.summary.defectivePending || 0 }}</strong>
     </div>
-    <div v-if="canEdit" class="metric">
+    <div v-if="canViewStages" class="metric">
       <span>合格合计</span
       ><strong>{{ list.summary.pendingInbound || 0 }}</strong>
     </div>
@@ -50,17 +50,17 @@
       <span>零库存尺码数</span
       ><strong>{{ list.summary.zeroSizes || 0 }}</strong>
     </div>
-    <div v-if="canEdit" class="metric temporary">
+    <div v-if="canViewStages" class="metric temporary">
       <span>临时库存合计</span><strong>{{ list.summary.temporaryStock || 0 }}</strong>
     </div>
-    <div v-if="canEdit" class="metric temporary">
+    <div v-if="canViewStages" class="metric temporary">
       <span>临时待入库合计</span><strong>{{ list.summary.temporaryInbound || 0 }}</strong>
     </div>
   </div>
   <button v-if="isPhone" class="mobile-summary-toggle" :aria-expanded="summaryExpanded" @click="summaryExpanded = !summaryExpanded">{{ summaryExpanded ? '收起库存概览' : '查看全部库存阶段' }} <span aria-hidden="true">{{ summaryExpanded ? '−' : '+' }}</span></button>
-  <section v-if="isPhone && summaryExpanded" class="m-stock-extra-summary"><span v-for="field in (canEdit ? mobileStageFields : mobileStageFields.slice(0,1))" :key="field.key" :class="{ temporary: field.temporary }">{{ field.label }}<b>{{ field.key === 'stock' ? list.summary.stock || 0 : list.summary[field.key] || 0 }}</b></span></section>
+  <section v-if="isPhone && summaryExpanded" class="m-stock-extra-summary"><span v-for="field in (canViewStages ? mobileStageFields : mobileStageFields.slice(0,1))" :key="field.key" :class="{ temporary: field.temporary }">{{ field.label }}<b>{{ field.key === 'stock' ? list.summary.stock || 0 : list.summary[field.key] || 0 }}</b></span></section>
   <section class="panel">
-    <ResponsiveFilters :active="list.query" @remove="key => { filters[key] = ''; apply(); }" @submit.prevent="apply">
+    <ResponsiveFilters :active="list.query" :labels="{ snapshotMonth: '月末快照' }" @remove="key => { filters[key] = ''; apply(); }" @submit.prevent="apply">
       <ElInput
         v-model="filters.keyword"
         clearable
@@ -71,11 +71,19 @@
           :key="c.key"
           :value="c.key"
           :label="c.labels?.zh || c.key" /></ElSelect
-      ><ElSelect v-if="canEdit" v-model="filters.stock" clearable placeholder="全部库存"><ElOption label="欠货" value="backordered"/><ElOption label="有可用现货" value="available"/><ElOption label="无可用现货" value="empty"/></ElSelect><ElButton native-type="submit" type="primary">查询</ElButton
+      ><ElSelect v-if="canViewStages" v-model="filters.stock" clearable placeholder="全部库存"><ElOption label="欠货" value="backordered"/><ElOption label="有可用现货" value="available"/><ElOption label="无可用现货" value="empty"/></ElSelect>
+      <ElSelect v-if="canViewStages" v-model="filters.snapshotMonth" aria-label="库存时间" placeholder="实时库存"
+                :empty-values="[null, undefined]" @change="apply">
+        <ElOption label="实时库存" value="" />
+        <ElOption v-if="!snapshotMonths.length" label="暂无月末快照" disabled value="none" />
+        <ElOption v-for="month in snapshotMonths" :key="month" :value="month" :label="month + ' 月末'" />
+      </ElSelect>
+      <ElButton native-type="submit" type="primary">查询</ElButton
       ><ElButton @click="reset">重置</ElButton
-      ><span class="small-note">汇总和导出覆盖全部筛选结果</span>
+      ><span v-if="snapshotMonth" class="small-note">{{ snapshotLabel }}<template v-if="list.summary.capturedAt"> · 采集于 {{ dateTime(list.summary.capturedAt) }}（北京时间）</template></span>
+      <span v-else class="small-note">汇总和导出覆盖全部筛选结果</span>
     </ResponsiveFilters>
-    <div v-if="isPhone" class="m-stock-stage"><ElSelect v-model="mobileStage" aria-label="查看库存阶段"><ElOption v-for="field in (canEdit ? mobileStageFields : mobileStageFields.slice(0,1))" :key="field.key" :value="field.key" :label="field.label"/></ElSelect><span>{{ mobileSelection ? '选择商品后统一处理' : '当前尺码余额' }}</span></div>
+    <div v-if="isPhone" class="m-stock-stage"><ElSelect v-model="mobileStage" aria-label="查看库存阶段"><ElOption v-for="field in (canViewStages ? mobileStageFields : mobileStageFields.slice(0,1))" :key="field.key" :value="field.key" :label="field.label"/></ElSelect><span>{{ mobileSelection ? '选择商品后统一处理' : snapshotMonth ? snapshotLabel : '当前尺码余额' }}</span></div>
     <div v-if="isPhone && mobileSelection && canEdit" class="m-stock-batch" data-testid="mobile-inventory-selection"><strong>已选 {{ selectedRows.length }} 个</strong><ElButton text @click="inventoryTable.selectCurrentPage()">本页全选</ElButton><ElButton text @click="mobileSelection=false;clearSelection()">完成</ElButton><MobileActionMenu label="批量处理"><ElButton :disabled="!selectedRows.length || receiving || preparingBatch" @click="prepareSelectedReceipt('normal')">合格一键入库</ElButton><ElButton :disabled="!selectedRows.length || receiving || preparingBatch" @click="prepareSelectedReceipt('defective')">次品一键打回</ElButton><ElButton :disabled="!selectedRows.length || receiving || preparingBatch" @click="prepareSelectedReceipt('temporary')">临时入库</ElButton><ElButton @click="clearSelection">清空选择</ElButton></MobileActionMenu></div>
     <DataTable
       :mobile-selection="false" :mobile-actions="false" :mobile-tools="false"
@@ -99,7 +107,7 @@
       @sort-change="list.sort"
       @page="list.query.page = $event"
       @page-size="list.query = { ...list.query, page: 1, pageSize: $event }"
-      ><template #mobile-card="{row,selected:rowSelected,toggleSelection}"><article v-if="isPhone" class="m-stock-card" :class="{'is-selected':mobileSelection && rowSelected}"><button class="m-stock-head" @click="mobileSelection ? toggleSelection() : canEdit ? edit(row) : inventoryTable.toggleExpansion(row)"><span v-if="mobileSelection" class="m-stock-check">{{ rowSelected ? '✓' : '' }}</span><ProductImage v-else :src="row.image" :alt="productName(row)"/><span class="m-stock-copy"><strong>{{ row.sku }}</strong><small>{{ shortName(row) }}</small></span><strong class="m-stock-total">{{ total(row,mobileStage) }}<small>件</small></strong></button><div class="m-stock-sizes"><button v-for="size in row.sizePrices" :key="size.sizeCode" :class="{'is-negative':size[mobileStage] < 0}" @click="mobileSelection ? toggleSelection() : canEdit ? edit(row,size.sizeCode) : inventoryTable.toggleExpansion(row)"><span>{{ inventorySizeLabel(size.sizeCode) }}</span><b>{{ size[mobileStage] || 0 }}</b></button></div><div class="m-stock-foot"><span :class="{'is-negative':canEdit && row.shortageUnits}">{{ canEdit && row.shortageUnits ? `欠货 ${row.shortageUnits} 件 · ${row.shortageSizeCount} 个尺码` : `${row.sizePrices.length} 个真实尺码 · ${row.categoryLabel}` }}</span><ElButton v-if="canEdit && !mobileSelection && total(row, 'temporaryInbound')" @click="prepareReceipt(row, 'temporary')">临时入库</ElButton><ElButton v-if="canEdit && !mobileSelection" text @click="edit(row)">登记</ElButton></div></article></template><template #toolbar
+      ><template #mobile-card="{row,selected:rowSelected,toggleSelection}"><article v-if="isPhone" class="m-stock-card" :class="{'is-selected':mobileSelection && rowSelected}"><button class="m-stock-head" @click="mobileSelection ? toggleSelection() : canEdit ? edit(row) : inventoryTable.toggleExpansion(row)"><span v-if="mobileSelection" class="m-stock-check">{{ rowSelected ? '✓' : '' }}</span><ProductImage v-else :src="row.image" :alt="productName(row)"/><span class="m-stock-copy"><strong>{{ row.sku }}</strong><small>{{ shortName(row) }}</small></span><strong class="m-stock-total">{{ total(row,mobileStage) }}<small>件</small></strong></button><div class="m-stock-sizes"><button v-for="size in row.sizePrices" :key="size.sizeCode" :class="{'is-negative':size[mobileStage] < 0}" @click="mobileSelection ? toggleSelection() : canEdit ? edit(row,size.sizeCode) : inventoryTable.toggleExpansion(row)"><span>{{ inventorySizeLabel(size.sizeCode) }}</span><b>{{ size[mobileStage] || 0 }}</b></button></div><div class="m-stock-foot"><span :class="{'is-negative':canViewStages && row.shortageUnits}">{{ canViewStages && row.shortageUnits ? `欠货 ${row.shortageUnits} 件 · ${row.shortageSizeCount} 个尺码` : `${row.sizePrices.length} 个真实尺码 · ${row.categoryLabel}` }}</span><ElButton v-if="canEdit && !mobileSelection && total(row, 'temporaryInbound')" @click="prepareReceipt(row, 'temporary')">临时入库</ElButton><ElButton v-if="canEdit && !mobileSelection" text @click="edit(row)">登记</ElButton></div></article></template><template #toolbar
         ><template v-if="canEdit"><span class="small-note">已勾选 {{ selectedRows.length }} 个商品</span>
           <ElButton :disabled="list.loading || !list.rows.length || receiving || preparingBatch" @click="inventoryTable.selectCurrentPage()">全部勾选</ElButton>
           <ElButton :disabled="!selectedRows.length || receiving || preparingBatch" @click="clearSelection">清空勾选</ElButton>
@@ -118,7 +126,7 @@
             <span class="product-name" :title="productName(row)">{{
               shortName(row)
             }}</span
-            ><small class="sku" :title="row.sku">{{ row.sku }}</small><ElTag v-if="canEdit && row.shortageUnits" type="danger">欠货 {{ row.shortageUnits }} 件 · {{ row.shortageSizeCount }} 个尺码</ElTag><ElTag v-if="canEdit && row.isActive === false" type="info">已下架</ElTag
+            ><small class="sku" :title="row.sku">{{ row.sku }}</small><ElTag v-if="canViewStages && row.shortageUnits" type="danger">欠货 {{ row.shortageUnits }} 件 · {{ row.shortageSizeCount }} 个尺码</ElTag><ElTag v-if="canViewStages && row.isActive === false" type="info">已下架</ElTag
             ><small
               >{{ row.colorName }} · {{ row.categoryLabel }} ·
               <a href="#" @click.prevent="inventoryTable.toggleExpansion(row)"
@@ -148,7 +156,7 @@
                 <span>现货</span
                 ><b :class="{ negative: size.stock <= 0 }">{{ size.stock }}</b>
               </div>
-              <template v-if="canEdit"
+              <template v-if="canViewStages"
                 ><div class="stock-line">
                   <span>合同未送</span><b>{{ size.contractPending }}</b>
                 </div>
@@ -175,8 +183,11 @@
       ><template #temporaryStock="{ row }"><strong>{{ total(row, 'temporaryStock') }}</strong></template
       ><template #temporary="{ row }"><strong>{{ total(row, 'temporaryInbound') }}</strong></template
       ><template #actions="{ row }"
-        ><ElButton link type="primary" @click="edit(row)">登记数量</ElButton>
-          <ElButton v-if="total(row, 'temporaryInbound')" link type="primary" @click="prepareReceipt(row, 'temporary')">临时入库</ElButton
+        ><ElButton v-if="snapshotMonth" link type="primary" @click="inventoryTable.toggleExpansion(row)">查看明细</ElButton>
+        <template v-else-if="canEdit">
+          <ElButton link type="primary" @click="edit(row)">登记数量</ElButton>
+          <ElButton v-if="total(row, 'temporaryInbound')" link type="primary" @click="prepareReceipt(row, 'temporary')">临时入库</ElButton>
+        </template
         ></template
       ></DataTable
     >
@@ -583,13 +594,21 @@ const mobileRegistrationRow = computed(() => draft.value.find(row=>row.sizeCode 
 function setMobileRegistration(key,value){const row=mobileRegistrationRow.value;if(!row)return;if(key==='pendingInspection')return moveStage(row,'inspection',value);if(key==='pendingInbound')return moveStage(row,'inbound',value);row[key]=value;}
 const auth = useAdminAuthStore(),
   summaryExpanded = ref(false),
-  canEdit = computed(() => auth.userRole !== "customer"),
-  list = useList("inventory", { sort: "category" }),
-  categories = ref([]),
+  canViewStages = computed(() => auth.userRole !== "customer"),
+  list = useList("inventory", { sort: "category" }, canViewStages.value ? [] : ["snapshotMonth"]),
+  snapshotMonths = ref([]),
+  snapshotMonth = computed(() => list.query.snapshotMonth || ""),
+  snapshotLabel = computed(() => list.summary.source === "reconstructed-from-audit"
+    ? "操作记录还原 · 只读" : "月末快照 · 只读"),
+  canEdit = computed(() => canViewStages.value && !snapshotMonth.value),
+  exportLabel = computed(() => snapshotMonth.value ? "导出快照" : "导出库存"),
+  liveCategories = ref([]),
+  categories = computed(() => snapshotMonth.value ? list.summary.categories || [] : liveCategories.value),
   filters = reactive({
     keyword: list.query.keyword || "",
     category: list.query.category || "",
     stock: list.query.stock || "",
+    snapshotMonth: snapshotMonth.value,
   });
 const orderedRows = computed(() => sortProductsByCategory(list.rows || [], categories.value));
 const inventoryTable = ref();
@@ -599,6 +618,15 @@ function clearSelection() {
   inventoryTable.value?.clearSelection();
 }
 watch(() => [list.query.keyword, list.query.category, list.query.stock], clearSelection);
+watch(snapshotMonth, month => {
+  filters.snapshotMonth = month;
+  mobileSelection.value = false;
+  clearSelection();
+  // Never display or enable actions on the other period while loading or after an error.
+  list.rows = [];
+  list.total = 0;
+  list.summary = {};
+});
 const expandedKeys = ref([]);
 const allSizesExpanded = computed(
   () =>
@@ -627,7 +655,7 @@ const columns = computed(() => [
     numeric: true,
     sortable: true,
   },
-  ...(canEdit.value
+  ...(canViewStages.value
     ? [
         { prop: "availableStock", label: "可用现货", width: 100, numeric: true },
         { prop: "shortageUnits", label: "欠货件数", width: 100, numeric: true },
@@ -732,7 +760,7 @@ async function apply() {
 }
 async function reset() {
   if (await canLeave()) {
-    Object.assign(filters, { keyword: "", category: "", stock: "" });
+    Object.assign(filters, { keyword: "", category: "", stock: "", snapshotMonth: "" });
     list.apply(filters);
   }
 }
@@ -827,10 +855,13 @@ async function exportFile() {
   if (exporting.value) return;
   exporting.value = true;
   try {
+    const params = new URLSearchParams({ view: "workbench" });
+    for (const [key, value] of Object.entries(list.query)) {
+      if (value != null && value !== "") params.set(key, value);
+    }
     await downloadInventory(
-      "inventory/export?" +
-        new URLSearchParams({ ...list.query, view: "workbench" }),
-      "当前库存.xlsx",
+      "inventory/export?" + params,
+      snapshotMonth.value ? `库存快照_${snapshotMonth.value}.xlsx` : "当前库存.xlsx",
     );
   } catch (e) {
     notifyError(e);
@@ -1020,7 +1051,10 @@ async function receive() {
 }
 onMounted(async () => {
   try {
-    categories.value = (await api("catalog-options")).items;
+    await Promise.all([
+      api("catalog-options").then(data => { liveCategories.value = data.items; }),
+      canViewStages.value && api("inventory/snapshots").then(data => { snapshotMonths.value = data.months; }),
+    ]);
   } catch (e) {
     notifyError(e);
   }

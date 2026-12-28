@@ -345,6 +345,7 @@ def _apply_schema_migrations(cur: Any) -> None:
     external_api_schema.migrate(cur)
     import finance_order_styles
     finance_order_styles.migrate(cur)
+    cur.execute((SCHEMA_SQL_FILE.parent / 'inventory_monthly_snapshots.sql').read_text(encoding='utf-8'))
 
 
 

@@ -1,0 +1,10 @@
+[Unit]
+Description=Record last month's closing inventory (Beijing time)
+
+[Timer]
+OnCalendar=*-*-01 00:00:00 Asia/Shanghai
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

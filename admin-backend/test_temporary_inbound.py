@@ -147,7 +147,9 @@ class TemporaryInboundTest(unittest.TestCase):
                 s[f'A{n}'] = 'inventory-v7'
                 s[f'Q{n}'], s[f'R{n}'] = s[f'R{n}'].value, s[f'AA{n}'].value
             s['Q1'], s['R1'] = '临时待入库', '原始临时待入库'
-            s.delete_cols(26, 2)
+            # v7 ends at Y; discard v8 originals and any trailing export-only columns.
+            s.delete_cols(26, s.max_column - 25)
+            self.assertEqual(s.max_column, 25)
             s['Q2'] = 20
         raw = self.workbook(v7)
         preview = self.upload('preview', raw).json
