@@ -105,6 +105,9 @@ from db import (
 )
 
 import workbench
+import inventory_snapshots
+import inventory_excel
+from inventory_excel import inventory_item_title
 import presale
 import order_notifications
 import order_numbering
@@ -1267,13 +1270,6 @@ INVENTORY_MAX_ROWS = 20_000
 INVENTORY_MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
 
 
-def inventory_item_title(item: dict[str, Any]) -> str:
-    names = item.get("name")
-    if isinstance(names, dict):
-        return str(names.get("zh") or names.get("en") or next(iter(names.values()), "") or "").strip()
-    return str(names or item.get("productCode") or item.get("sku") or "").strip()
-
-
 def filter_inventory_items(
     items: list[dict[str, Any]], *, category: str = "", keyword: str = ""
 ) -> list[dict[str, Any]]:
@@ -1313,6 +1309,7 @@ def inventory_export_rows(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 {
                     "productId": product_id,
                     "title": inventory_item_title(item),
+                    "styleCode": item.get("styleCode") or "",
                     "sku": str(item.get("sku") or item.get("productCode") or "").strip(),
                     "colorName": str(item.get("colorName") or "").strip(),
                     "categoryKey": str(item.get("categoryKey") or "").strip(),
@@ -1337,7 +1334,8 @@ def build_inventory_export(items: list[dict[str, Any]]) -> BytesIO:
     worksheet.title = "库存数据"
     worksheet.sheet_view.showGridLines = False
     worksheet.freeze_panes = "B2"
-    worksheet.append(INVENTORY_HEADERS)
+    # Append display-only fields outside the inventory-v8 import range (A:AA).
+    worksheet.append([*INVENTORY_HEADERS, "可用现货（只读）", "欠货件数（只读）", "款号（只读）"])
     for cell in worksheet[1]:
         temporary = cell.value in ("临时库存", "临时待入库")
         cell.font = Font(bold=True, color="906000" if temporary else "FFFFFF")
@@ -1371,6 +1369,8 @@ def build_inventory_export(items: list[dict[str, Any]]) -> BytesIO:
                 None,
                 row["temporaryStock"],
                 row["temporaryInbound"],
+                *inventory_excel.stock_columns([row["stock"]])[1:],
+                row["styleCode"],
             ]
         )
 
@@ -1397,10 +1397,11 @@ def build_inventory_export(items: list[dict[str, Any]]) -> BytesIO:
                 cell.fill = PatternFill("solid", fgColor="FFFBEB")
             cell.alignment = Alignment(vertical="center", wrap_text=cell.column in (3, 4, 5, 6))
     if worksheet.max_row > 1:
-        worksheet.auto_filter.ref = f"B1:AA{worksheet.max_row}"
-    for column in ('T','U','V','W','X','Y'):
+        worksheet.auto_filter.ref = f"B1:AD{worksheet.max_row}"
+    for column in ('T','U','V','W','X','Y','AB','AC','AD'):
         worksheet.column_dimensions[column].width = 22
 
+    inventory_excel.write_report(workbook.create_sheet("颜色 SKU 汇总"), items)
     output = BytesIO()
     safe_excel.prepare(workbook).save(output)
     output.seek(0)
@@ -2301,25 +2302,42 @@ def products() -> Any:
 @require_roles("admin", "sales", "warehouse", "customer")
 def inventory_products() -> Any:
     include_contract_pending = str(g.current_user.get("role") or "").lower() != "customer"
+    if request.args.get('snapshotMonth'):
+        if not include_contract_pending:
+            return jsonify({'message': '无权查看库存快照'}), 403
+        snapshot = inventory_snapshots.read(request.args)
+        if snapshot is None:
+            return jsonify({'message': '该月没有库存快照，请重新选择月份'}), 404
+        return jsonify(inventory_snapshots.page(snapshot, request.args))
     if 'page' in request.args or request.args.get('stock'):
         return jsonify(workbench.products_page(request.args, pending=include_contract_pending))
     return jsonify({"items": workbench.products_for_export(request.args) if include_contract_pending else list_products()})
+
+
+@app.get("/api/admin/inventory/snapshots")
+@require_auth
+@require_roles("admin", "sales", "warehouse")
+def inventory_monthly_snapshots():
+    return jsonify({'months': inventory_snapshots.months()})
 
 
 @app.get("/api/admin/inventory/export")
 @require_auth
 @require_roles("admin", "sales", "warehouse")
 def export_inventory() -> Any:
-    category = str(request.args.get("category", "")).strip()
-    keyword = str(request.args.get("keyword", "")).strip()
-    items = (workbench.products_for_export(request.args) if request.args.get('view') == 'workbench'
-             else workbench.products_for_export(request.args))
-    file_stream = build_inventory_export(items)
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    if request.args.get('snapshotMonth'):
+        snapshot = inventory_snapshots.read(request.args)
+        if snapshot is None:
+            return jsonify({'message': '该月没有库存快照，请重新选择月份'}), 404
+        file_stream = inventory_snapshots.export(snapshot)
+        filename = f"inventory_snapshot_{snapshot['monthEnd']}.xlsx"
+    else:
+        file_stream = build_inventory_export(workbench.products_for_export(request.args))
+        filename = f"inventory_export_{datetime.now():%Y%m%d_%H%M%S}.xlsx"
     return send_file(
         file_stream,
         as_attachment=True,
-        download_name=f"inventory_export_{timestamp}.xlsx",
+        download_name=filename,
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
 

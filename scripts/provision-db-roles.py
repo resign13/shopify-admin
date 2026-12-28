@@ -66,6 +66,9 @@ with db._connect() as conn:
         conn.execute(sql.SQL('REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {}').format(runtime))
         conn.execute(sql.SQL('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM {}').format(runtime))
     conn.execute(sql.SQL('GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO {}').format(admin))
+    if 'inventory_monthly_snapshots' in tables:
+        conn.execute(sql.SQL('REVOKE INSERT,UPDATE,DELETE ON public.inventory_monthly_snapshots FROM {}').format(admin))
+        conn.execute(sql.SQL('GRANT INSERT(month_end,captured_at,items) ON public.inventory_monthly_snapshots TO {}').format(admin))
     conn.execute(sql.SQL('GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO {}').format(admin))
     conn.execute(sql.SQL('ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA public GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO {}').format(migrator,admin))
     conn.execute(sql.SQL('ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA public GRANT USAGE,SELECT ON SEQUENCES TO {}').format(migrator,admin))

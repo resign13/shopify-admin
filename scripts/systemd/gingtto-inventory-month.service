@@ -1,0 +1,24 @@
+[Unit]
+Description=Capture GINGTTO inventory at the Beijing month boundary
+After=postgresql.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+User=gingtto-admin
+Group=gingtto-admin
+WorkingDirectory=/opt/smawell/current/admin/admin-backend
+EnvironmentFile=/etc/gingtto/runtime/admin.env
+EnvironmentFile=/etc/gingtto/runtime/admin.security.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/smawell/current/admin/admin-backend/.venv/bin/python /opt/smawell/current/admin/scripts/capture-inventory-month.py --expected-db smawell_admin
+Restart=on-failure
+RestartPreventExitStatus=2
+RestartSec=20s
+TimeoutStartSec=30s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0077
