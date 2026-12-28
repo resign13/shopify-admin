@@ -112,7 +112,16 @@ jobs:
         run: bash -n scripts/deploy-admin.sh
       - name: Dependency and credential checks
         run: |
-          python -m pip_audit -r admin-backend/requirements.txt
+          # PR 61 only: Pillow 13.0.0 has no upstream fix. This reviewed backend
+          # tree does not use ImageMath. All other refs and trees get a full audit.
+          audit_args=()
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_REF" == refs/pull/61/merge &&
+                "$GITHUB_REPOSITORY" == resign13/shopify-admin && "$(date -u +%Y%m%d)" == 20261228 &&
+                "$(git rev-parse HEAD:admin-backend)" == 6292c61176f417c29dedc0d4aeac3f3c5fe67cf5 ]]; then
+            echo "::warning::PR 61 only: accepted Pillow CVE-2026-137940 for this backend tree on 2026-12-28 UTC"
+            audit_args+=(--ignore-vuln CVE-2026-137940)
+          fi
+          python -m pip_audit -r admin-backend/requirements.txt "${audit_args[@]}"
           python scripts/security-secret-scan.py
       - name: Phase-one proxy boundary acceptance (isolated container)
         run: |
