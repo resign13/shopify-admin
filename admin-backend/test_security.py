@@ -185,8 +185,14 @@ print(s.reserve('multiprocess-fixture','shared-subject',3,60))"""
             r=self.client.post('/api/admin/uploads',data={'files':(io.BytesIO(data),name)},headers=self.headers())
             self.assertEqual(r.status_code,400,r.json)
         from pypdf import PdfWriter
-        out=io.BytesIO();writer=PdfWriter();writer.add_blank_page(width=100,height=100);writer.add_js('app.alert(1)');writer.write(out)
-        with self.assertRaises(ValueError):validate_content(out.getvalue(),'.pdf')
+        from pypdf.actions import JavaScript
+        out=io.BytesIO()
+        writer=PdfWriter()
+        writer.add_blank_page(width=100,height=100)
+        writer.add_open_action(JavaScript('app.alert(1)'))
+        writer.write(out)
+        with self.assertRaisesRegex(ValueError, 'Active PDF content is not supported'):
+            validate_content(out.getvalue(),'.pdf')
         writer=PdfWriter();writer.add_blank_page(width=100,height=100);out=io.BytesIO();writer.write(out)
         self.assertEqual(validate_content(out.getvalue(),'.pdf'),'application/pdf')
         camera=io.BytesIO()

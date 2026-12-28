@@ -24,7 +24,7 @@
     "fake-indexeddb": "^6.2.5",
     "picomatch": "file:tools/build-glob",
     "unplugin-vue-components": "^32.1.0",
-    "vite": "^6.4.5"
+    "vite": "^6.4.6"
   },
   "overrides": {
     "picomatch": "$picomatch"
